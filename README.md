@@ -299,6 +299,4 @@ The goal of this project is to build an intelligent e-commerce assistant that un
 
 It demonstrates the integration of modern LLM applications, Graph RAG, hybrid retrieval, database querying, workflow orchestration, and secure full-stack development.
 
-## License
 
-Add an appropriate license before making the repository publicly available.
