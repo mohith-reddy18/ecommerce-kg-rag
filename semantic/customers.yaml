@@ -1,0 +1,52 @@
+table_name: customers
+table_description: The customers table stores personal and contact information for each customer registered
+  in the e-commerce platform, including their status and account creation timestamp.
+primary_keys:
+- customer_id
+columns:
+- name: customer_id
+  type: INTEGER
+  not_null: false
+  default_value: null
+  is_primary_key: true
+  description: Unique identifier for each customer, stored as an INTEGER and serving as the table's primary
+    key.
+- name: first_name
+  type: TEXT
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: Customer's first name, stored as TEXT and required.
+- name: last_name
+  type: TEXT
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: Customer's last name, stored as TEXT and required.
+- name: email
+  type: TEXT
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: Customer's email address, stored as TEXT and required.
+- name: phone
+  type: TEXT
+  not_null: false
+  default_value: null
+  is_primary_key: false
+  description: Customer's phone number, stored as TEXT and may be null.
+- name: account_status
+  type: TEXT
+  not_null: true
+  default_value: '''active'''
+  is_primary_key: false
+  description: Current status of the customer's account, stored as TEXT, defaults to 'active' if not specified.
+- name: created_at
+  type: TEXT
+  not_null: true
+  default_value: datetime('now')
+  is_primary_key: false
+  description: Timestamp of when the customer record was created, stored as TEXT and defaults to the current
+    datetime.
+foreign_keys: []
+relationships: []

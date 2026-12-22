@@ -1,0 +1,44 @@
+table_name: categories
+table_description: The categories table stores product categories, including hierarchical relationships
+  via parent_category_id.
+primary_keys:
+- category_id
+columns:
+- name: category_id
+  type: INTEGER
+  not_null: false
+  default_value: null
+  is_primary_key: true
+  description: Primary key, unique identifier for each category.
+- name: name
+  type: TEXT
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: Non-null text field containing the category's name.
+- name: description
+  type: TEXT
+  not_null: false
+  default_value: null
+  is_primary_key: false
+  description: Optional text field providing details about the category.
+- name: parent_category_id
+  type: INTEGER
+  not_null: false
+  default_value: null
+  is_primary_key: false
+  description: Optional foreign key referencing categories.category_id to establish a parent-child hierarchy;
+    can be NULL.
+foreign_keys:
+- column: parent_category_id
+  referenced_table: categories
+  referenced_column: category_id
+  on_update: NO ACTION
+  on_delete: SET NULL
+relationships:
+- source_table: categories
+  source_column: parent_category_id
+  referenced_table: categories
+  referenced_column: category_id
+  description: The categories table's parent_category_id column references the categories table's category_id
+    column to create a self-referential hierarchy.

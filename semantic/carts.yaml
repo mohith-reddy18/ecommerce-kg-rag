@@ -1,0 +1,43 @@
+table_name: carts
+table_description: The carts table stores shopping cart records for customers, tracking the cart's status
+  and last update time.
+primary_keys:
+- cart_id
+columns:
+- name: cart_id
+  type: INTEGER
+  not_null: false
+  default_value: null
+  is_primary_key: true
+  description: Primary key integer identifying each cart.
+- name: customer_id
+  type: INTEGER
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: Foreign key integer referencing customers.customer_id; must be present for each cart.
+- name: status
+  type: TEXT
+  not_null: true
+  default_value: '''active'''
+  is_primary_key: false
+  description: Text field indicating cart status, defaults to 'active' when a new cart is created.
+- name: updated_at
+  type: TEXT
+  not_null: true
+  default_value: datetime('now')
+  is_primary_key: false
+  description: Text timestamp of the last cart update, defaults to the current datetime upon insertion.
+foreign_keys:
+- column: customer_id
+  referenced_table: customers
+  referenced_column: customer_id
+  on_update: NO ACTION
+  on_delete: CASCADE
+relationships:
+- source_table: carts
+  source_column: customer_id
+  referenced_table: customers
+  referenced_column: customer_id
+  description: The carts.customer_id column references customers.customer_id, establishing a relationship
+    between a cart and its owning customer.

@@ -1,0 +1,80 @@
+table_name: shipments
+table_description: The shipments table records the shipping details for each order, linking shipments
+  to orders and addresses and tracking carrier information and status.
+primary_keys:
+- shipment_id
+columns:
+- name: shipment_id
+  type: INTEGER
+  not_null: false
+  default_value: null
+  is_primary_key: true
+  description: INTEGER primary key that uniquely identifies a shipment record.
+- name: order_id
+  type: INTEGER
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: INTEGER foreign key referencing orders.order_id; must be present for every shipment.
+- name: shipping_address_id
+  type: INTEGER
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: INTEGER foreign key referencing addresses.address_id; required to specify the delivery
+    address.
+- name: carrier
+  type: TEXT
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: TEXT non-null field indicating the shipping carrier (e.g., UPS, FedEx).
+- name: tracking_number
+  type: TEXT
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: TEXT non-null field containing the carrier's tracking number for the shipment.
+- name: shipment_status
+  type: TEXT
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: TEXT non-null field representing the current status of the shipment (e.g., 'shipped', 'in
+    transit', 'delivered').
+- name: shipped_at
+  type: TEXT
+  not_null: false
+  default_value: null
+  is_primary_key: false
+  description: TEXT optional timestamp of when the shipment was sent.
+- name: delivered_at
+  type: TEXT
+  not_null: false
+  default_value: null
+  is_primary_key: false
+  description: TEXT optional timestamp of when the shipment was delivered.
+foreign_keys:
+- column: shipping_address_id
+  referenced_table: addresses
+  referenced_column: address_id
+  on_update: NO ACTION
+  on_delete: RESTRICT
+- column: order_id
+  referenced_table: orders
+  referenced_column: order_id
+  on_update: NO ACTION
+  on_delete: CASCADE
+relationships:
+- source_table: shipments
+  source_column: shipping_address_id
+  referenced_table: addresses
+  referenced_column: address_id
+  description: The shipments table's shipping_address_id column references the addresses table's address_id
+    column, linking each shipment to its delivery address.
+- source_table: shipments
+  source_column: order_id
+  referenced_table: orders
+  referenced_column: order_id
+  description: The shipments table's order_id column references the orders table's order_id column, associating
+    each shipment with the order it fulfills.

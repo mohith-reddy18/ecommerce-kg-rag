@@ -1,0 +1,63 @@
+table_name: inventory
+table_description: The inventory table tracks stock levels for each product at specific warehouse locations,
+  recording quantities, reservations, reorder thresholds, and restock timestamps.
+primary_keys:
+- inventory_id
+columns:
+- name: inventory_id
+  type: INTEGER
+  not_null: false
+  default_value: null
+  is_primary_key: true
+  description: Unique identifier for the inventory record, stored as an INTEGER and may be NULL until
+    assigned.
+- name: product_id
+  type: INTEGER
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: Identifier linking the inventory record to a product in the products table; must be an
+    INTEGER and cannot be NULL.
+- name: warehouse_location
+  type: TEXT
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: Textual code or address indicating where the inventory is stored; cannot be NULL.
+- name: quantity_on_hand
+  type: INTEGER
+  not_null: true
+  default_value: '0'
+  is_primary_key: false
+  description: Current number of units available for sale, defaults to 0 if not specified.
+- name: reserved_quantity
+  type: INTEGER
+  not_null: true
+  default_value: '0'
+  is_primary_key: false
+  description: Units reserved for pending orders, defaults to 0.
+- name: reorder_level
+  type: INTEGER
+  not_null: true
+  default_value: '10'
+  is_primary_key: false
+  description: Threshold quantity that triggers a reorder; defaults to 10.
+- name: last_restocked_at
+  type: TEXT
+  not_null: false
+  default_value: null
+  is_primary_key: false
+  description: Timestamp of the most recent restocking event, stored as TEXT and may be NULL.
+foreign_keys:
+- column: product_id
+  referenced_table: products
+  referenced_column: product_id
+  on_update: NO ACTION
+  on_delete: CASCADE
+relationships:
+- source_table: inventory
+  source_column: product_id
+  referenced_table: products
+  referenced_column: product_id
+  description: The inventory table's product_id column references the products table's product_id column,
+    linking each inventory record to its corresponding product.

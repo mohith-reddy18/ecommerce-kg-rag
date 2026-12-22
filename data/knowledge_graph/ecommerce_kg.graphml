@@ -1,0 +1,1996 @@
+<?xml version='1.0' encoding='utf-8'?>
+<graphml xmlns="http://graphml.graphdrawing.org/xmlns" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://graphml.graphdrawing.org/xmlns http://graphml.graphdrawing.org/xmlns/1.0/graphml.xsd">
+  <key id="d20" for="edge" attr.name="description" attr.type="string" />
+  <key id="d19" for="edge" attr.name="on_delete" attr.type="string" />
+  <key id="d18" for="edge" attr.name="on_update" attr.type="string" />
+  <key id="d17" for="edge" attr.name="referenced_column" attr.type="string" />
+  <key id="d16" for="edge" attr.name="referenced_table" attr.type="string" />
+  <key id="d15" for="edge" attr.name="source_column" attr.type="string" />
+  <key id="d14" for="edge" attr.name="source_table" attr.type="string" />
+  <key id="d13" for="edge" attr.name="column_name" attr.type="string" />
+  <key id="d12" for="edge" attr.name="table_name" attr.type="string" />
+  <key id="d11" for="edge" attr.name="edge_type" attr.type="string" />
+  <key id="d10" for="node" attr.name="default_value" attr.type="string" />
+  <key id="d9" for="node" attr.name="not_null" attr.type="boolean" />
+  <key id="d8" for="node" attr.name="is_foreign_key" attr.type="boolean" />
+  <key id="d7" for="node" attr.name="is_primary_key" attr.type="boolean" />
+  <key id="d6" for="node" attr.name="data_type" attr.type="string" />
+  <key id="d5" for="node" attr.name="parent_table" attr.type="string" />
+  <key id="d4" for="node" attr.name="column_name" attr.type="string" />
+  <key id="d3" for="node" attr.name="primary_keys" attr.type="string" />
+  <key id="d2" for="node" attr.name="description" attr.type="string" />
+  <key id="d1" for="node" attr.name="table_name" attr.type="string" />
+  <key id="d0" for="node" attr.name="node_type" attr.type="string" />
+  <graph edgedefault="directed">
+    <node id="table:addresses">
+      <data key="d0">table</data>
+      <data key="d1">addresses</data>
+      <data key="d2">The addresses table stores physical address records for customers, including billing and shipping locations, and indicates which address is the default for each customer.</data>
+      <data key="d3">address_id</data>
+    </node>
+    <node id="column:addresses.address_id">
+      <data key="d0">column</data>
+      <data key="d4">address_id</data>
+      <data key="d5">addresses</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">INTEGER primary key, unique identifier for each address record.</data>
+      <data key="d7">True</data>
+      <data key="d8">False</data>
+      <data key="d9">False</data>
+      <data key="d10" />
+    </node>
+    <node id="column:addresses.customer_id">
+      <data key="d0">column</data>
+      <data key="d4">customer_id</data>
+      <data key="d5">addresses</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">INTEGER foreign key referencing customers.customer_id, identifies the customer to whom the address belongs; cannot be null.</data>
+      <data key="d7">False</data>
+      <data key="d8">True</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:addresses.address_type">
+      <data key="d0">column</data>
+      <data key="d4">address_type</data>
+      <data key="d5">addresses</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">TEXT not null, indicates the type of address (e.g., 'billing', 'shipping').</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:addresses.street_line1">
+      <data key="d0">column</data>
+      <data key="d4">street_line1</data>
+      <data key="d5">addresses</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">TEXT not null, first line of the street address.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:addresses.street_line2">
+      <data key="d0">column</data>
+      <data key="d4">street_line2</data>
+      <data key="d5">addresses</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">TEXT optional, second line of the street address.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">False</data>
+      <data key="d10" />
+    </node>
+    <node id="column:addresses.city">
+      <data key="d0">column</data>
+      <data key="d4">city</data>
+      <data key="d5">addresses</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">TEXT not null, city component of the address.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:addresses.state">
+      <data key="d0">column</data>
+      <data key="d4">state</data>
+      <data key="d5">addresses</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">TEXT not null, state or province component of the address.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:addresses.postal_code">
+      <data key="d0">column</data>
+      <data key="d4">postal_code</data>
+      <data key="d5">addresses</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">TEXT not null, postal or ZIP code component of the address.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:addresses.country">
+      <data key="d0">column</data>
+      <data key="d4">country</data>
+      <data key="d5">addresses</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">TEXT not null, default value 'USA', country component of the address.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10">'USA'</data>
+    </node>
+    <node id="column:addresses.is_default">
+      <data key="d0">column</data>
+      <data key="d4">is_default</data>
+      <data key="d5">addresses</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">INTEGER not null, default 0, flag indicating whether this address is the customer's default address (1 for true, 0 for false).</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10">0</data>
+    </node>
+    <node id="table:cart_items">
+      <data key="d0">table</data>
+      <data key="d1">cart_items</data>
+      <data key="d2">The cart_items table records individual products added to a customer's shopping cart, including quantity and timestamp.</data>
+      <data key="d3">cart_item_id</data>
+    </node>
+    <node id="column:cart_items.cart_item_id">
+      <data key="d0">column</data>
+      <data key="d4">cart_item_id</data>
+      <data key="d5">cart_items</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">Unique identifier for the cart item record; serves as the primary key and may be NULL until assigned.</data>
+      <data key="d7">True</data>
+      <data key="d8">False</data>
+      <data key="d9">False</data>
+      <data key="d10" />
+    </node>
+    <node id="column:cart_items.cart_id">
+      <data key="d0">column</data>
+      <data key="d4">cart_id</data>
+      <data key="d5">cart_items</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">Identifier linking the item to its parent cart; must reference an existing cart and cannot be NULL.</data>
+      <data key="d7">False</data>
+      <data key="d8">True</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:cart_items.product_id">
+      <data key="d0">column</data>
+      <data key="d4">product_id</data>
+      <data key="d5">cart_items</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">Identifier of the product added to the cart; must reference an existing product and cannot be NULL.</data>
+      <data key="d7">False</data>
+      <data key="d8">True</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:cart_items.quantity">
+      <data key="d0">column</data>
+      <data key="d4">quantity</data>
+      <data key="d5">cart_items</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">Number of units of the product in this cart item; cannot be NULL.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:cart_items.added_at">
+      <data key="d0">column</data>
+      <data key="d4">added_at</data>
+      <data key="d5">cart_items</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">Timestamp when the product was added to the cart, defaulting to the current time; cannot be NULL.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10">datetime('now')</data>
+    </node>
+    <node id="table:carts">
+      <data key="d0">table</data>
+      <data key="d1">carts</data>
+      <data key="d2">The carts table stores shopping cart records for customers, tracking the cart's status and last update time.</data>
+      <data key="d3">cart_id</data>
+    </node>
+    <node id="column:carts.cart_id">
+      <data key="d0">column</data>
+      <data key="d4">cart_id</data>
+      <data key="d5">carts</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">Primary key integer identifying each cart.</data>
+      <data key="d7">True</data>
+      <data key="d8">False</data>
+      <data key="d9">False</data>
+      <data key="d10" />
+    </node>
+    <node id="column:carts.customer_id">
+      <data key="d0">column</data>
+      <data key="d4">customer_id</data>
+      <data key="d5">carts</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">Foreign key integer referencing customers.customer_id; must be present for each cart.</data>
+      <data key="d7">False</data>
+      <data key="d8">True</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:carts.status">
+      <data key="d0">column</data>
+      <data key="d4">status</data>
+      <data key="d5">carts</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">Text field indicating cart status, defaults to 'active' when a new cart is created.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10">'active'</data>
+    </node>
+    <node id="column:carts.updated_at">
+      <data key="d0">column</data>
+      <data key="d4">updated_at</data>
+      <data key="d5">carts</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">Text timestamp of the last cart update, defaults to the current datetime upon insertion.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10">datetime('now')</data>
+    </node>
+    <node id="table:categories">
+      <data key="d0">table</data>
+      <data key="d1">categories</data>
+      <data key="d2">The categories table stores product categories, including hierarchical relationships via parent_category_id.</data>
+      <data key="d3">category_id</data>
+    </node>
+    <node id="column:categories.category_id">
+      <data key="d0">column</data>
+      <data key="d4">category_id</data>
+      <data key="d5">categories</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">Primary key, unique identifier for each category.</data>
+      <data key="d7">True</data>
+      <data key="d8">False</data>
+      <data key="d9">False</data>
+      <data key="d10" />
+    </node>
+    <node id="column:categories.name">
+      <data key="d0">column</data>
+      <data key="d4">name</data>
+      <data key="d5">categories</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">Non-null text field containing the category's name.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:categories.description">
+      <data key="d0">column</data>
+      <data key="d4">description</data>
+      <data key="d5">categories</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">Optional text field providing details about the category.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">False</data>
+      <data key="d10" />
+    </node>
+    <node id="column:categories.parent_category_id">
+      <data key="d0">column</data>
+      <data key="d4">parent_category_id</data>
+      <data key="d5">categories</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">Optional foreign key referencing categories.category_id to establish a parent-child hierarchy; can be NULL.</data>
+      <data key="d7">False</data>
+      <data key="d8">True</data>
+      <data key="d9">False</data>
+      <data key="d10" />
+    </node>
+    <node id="table:coupons">
+      <data key="d0">table</data>
+      <data key="d1">coupons</data>
+      <data key="d2">The coupons table stores promotional discount codes that customers can apply to orders. Each record defines a unique coupon with its code, description, discount details, validity period, and activation status.</data>
+      <data key="d3">coupon_id</data>
+    </node>
+    <node id="column:coupons.coupon_id">
+      <data key="d0">column</data>
+      <data key="d4">coupon_id</data>
+      <data key="d5">coupons</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">INTEGER primary key that uniquely identifies each coupon record.</data>
+      <data key="d7">True</data>
+      <data key="d8">False</data>
+      <data key="d9">False</data>
+      <data key="d10" />
+    </node>
+    <node id="column:coupons.code">
+      <data key="d0">column</data>
+      <data key="d4">code</data>
+      <data key="d5">coupons</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">TEXT, not null, the unique coupon code string used by customers.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:coupons.description">
+      <data key="d0">column</data>
+      <data key="d4">description</data>
+      <data key="d5">coupons</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">TEXT, optional explanatory text describing the coupon.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">False</data>
+      <data key="d10" />
+    </node>
+    <node id="column:coupons.discount_type">
+      <data key="d0">column</data>
+      <data key="d4">discount_type</data>
+      <data key="d5">coupons</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">TEXT, not null, indicates whether the discount is a percentage or a fixed amount.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:coupons.discount_value">
+      <data key="d0">column</data>
+      <data key="d4">discount_value</data>
+      <data key="d5">coupons</data>
+      <data key="d6">REAL</data>
+      <data key="d2">REAL, not null, numeric value of the discount based on the discount_type.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:coupons.min_order_amount">
+      <data key="d0">column</data>
+      <data key="d4">min_order_amount</data>
+      <data key="d5">coupons</data>
+      <data key="d6">REAL</data>
+      <data key="d2">REAL, not null, default 0, minimum order total required to use the coupon.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10">0</data>
+    </node>
+    <node id="column:coupons.valid_from">
+      <data key="d0">column</data>
+      <data key="d4">valid_from</data>
+      <data key="d5">coupons</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">TEXT, not null, start date/time when the coupon becomes valid.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:coupons.valid_until">
+      <data key="d0">column</data>
+      <data key="d4">valid_until</data>
+      <data key="d5">coupons</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">TEXT, not null, end date/time when the coupon expires.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:coupons.is_active">
+      <data key="d0">column</data>
+      <data key="d4">is_active</data>
+      <data key="d5">coupons</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">INTEGER, not null, default 1, flag indicating whether the coupon is currently active (1) or inactive (0).</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10">1</data>
+    </node>
+    <node id="table:customers">
+      <data key="d0">table</data>
+      <data key="d1">customers</data>
+      <data key="d2">The customers table stores personal and contact information for each customer registered in the e-commerce platform, including their status and account creation timestamp.</data>
+      <data key="d3">customer_id</data>
+    </node>
+    <node id="column:customers.customer_id">
+      <data key="d0">column</data>
+      <data key="d4">customer_id</data>
+      <data key="d5">customers</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">Unique identifier for each customer, stored as an INTEGER and serving as the table's primary key.</data>
+      <data key="d7">True</data>
+      <data key="d8">False</data>
+      <data key="d9">False</data>
+      <data key="d10" />
+    </node>
+    <node id="column:customers.first_name">
+      <data key="d0">column</data>
+      <data key="d4">first_name</data>
+      <data key="d5">customers</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">Customer's first name, stored as TEXT and required.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:customers.last_name">
+      <data key="d0">column</data>
+      <data key="d4">last_name</data>
+      <data key="d5">customers</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">Customer's last name, stored as TEXT and required.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:customers.email">
+      <data key="d0">column</data>
+      <data key="d4">email</data>
+      <data key="d5">customers</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">Customer's email address, stored as TEXT and required.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:customers.phone">
+      <data key="d0">column</data>
+      <data key="d4">phone</data>
+      <data key="d5">customers</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">Customer's phone number, stored as TEXT and may be null.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">False</data>
+      <data key="d10" />
+    </node>
+    <node id="column:customers.account_status">
+      <data key="d0">column</data>
+      <data key="d4">account_status</data>
+      <data key="d5">customers</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">Current status of the customer's account, stored as TEXT, defaults to 'active' if not specified.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10">'active'</data>
+    </node>
+    <node id="column:customers.created_at">
+      <data key="d0">column</data>
+      <data key="d4">created_at</data>
+      <data key="d5">customers</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">Timestamp of when the customer record was created, stored as TEXT and defaults to the current datetime.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10">datetime('now')</data>
+    </node>
+    <node id="table:inventory">
+      <data key="d0">table</data>
+      <data key="d1">inventory</data>
+      <data key="d2">The inventory table tracks stock levels for each product at specific warehouse locations, recording quantities, reservations, reorder thresholds, and restock timestamps.</data>
+      <data key="d3">inventory_id</data>
+    </node>
+    <node id="column:inventory.inventory_id">
+      <data key="d0">column</data>
+      <data key="d4">inventory_id</data>
+      <data key="d5">inventory</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">Unique identifier for the inventory record, stored as an INTEGER and may be NULL until assigned.</data>
+      <data key="d7">True</data>
+      <data key="d8">False</data>
+      <data key="d9">False</data>
+      <data key="d10" />
+    </node>
+    <node id="column:inventory.product_id">
+      <data key="d0">column</data>
+      <data key="d4">product_id</data>
+      <data key="d5">inventory</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">Identifier linking the inventory record to a product in the products table; must be an INTEGER and cannot be NULL.</data>
+      <data key="d7">False</data>
+      <data key="d8">True</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:inventory.warehouse_location">
+      <data key="d0">column</data>
+      <data key="d4">warehouse_location</data>
+      <data key="d5">inventory</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">Textual code or address indicating where the inventory is stored; cannot be NULL.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:inventory.quantity_on_hand">
+      <data key="d0">column</data>
+      <data key="d4">quantity_on_hand</data>
+      <data key="d5">inventory</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">Current number of units available for sale, defaults to 0 if not specified.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10">0</data>
+    </node>
+    <node id="column:inventory.reserved_quantity">
+      <data key="d0">column</data>
+      <data key="d4">reserved_quantity</data>
+      <data key="d5">inventory</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">Units reserved for pending orders, defaults to 0.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10">0</data>
+    </node>
+    <node id="column:inventory.reorder_level">
+      <data key="d0">column</data>
+      <data key="d4">reorder_level</data>
+      <data key="d5">inventory</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">Threshold quantity that triggers a reorder; defaults to 10.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10">10</data>
+    </node>
+    <node id="column:inventory.last_restocked_at">
+      <data key="d0">column</data>
+      <data key="d4">last_restocked_at</data>
+      <data key="d5">inventory</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">Timestamp of the most recent restocking event, stored as TEXT and may be NULL.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">False</data>
+      <data key="d10" />
+    </node>
+    <node id="table:order_coupons">
+      <data key="d0">table</data>
+      <data key="d1">order_coupons</data>
+      <data key="d2">The order_coupons table records coupons applied to individual orders, storing the discount amount applied per coupon per order.</data>
+      <data key="d3">order_coupon_id</data>
+    </node>
+    <node id="column:order_coupons.order_coupon_id">
+      <data key="d0">column</data>
+      <data key="d4">order_coupon_id</data>
+      <data key="d5">order_coupons</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">A unique integer identifier for each coupon application record, serving as the primary key.</data>
+      <data key="d7">True</data>
+      <data key="d8">False</data>
+      <data key="d9">False</data>
+      <data key="d10" />
+    </node>
+    <node id="column:order_coupons.order_id">
+      <data key="d0">column</data>
+      <data key="d4">order_id</data>
+      <data key="d5">order_coupons</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">An integer foreign key referencing orders.order_id, indicating which order the coupon was applied to; this field is required.</data>
+      <data key="d7">False</data>
+      <data key="d8">True</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:order_coupons.coupon_id">
+      <data key="d0">column</data>
+      <data key="d4">coupon_id</data>
+      <data key="d5">order_coupons</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">An integer foreign key referencing coupons.coupon_id, indicating which coupon was applied; this field is required.</data>
+      <data key="d7">False</data>
+      <data key="d8">True</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:order_coupons.discount_applied">
+      <data key="d0">column</data>
+      <data key="d4">discount_applied</data>
+      <data key="d5">order_coupons</data>
+      <data key="d6">REAL</data>
+      <data key="d2">A real number representing the monetary discount applied to the order by this coupon; this field is required.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="table:order_items">
+      <data key="d0">table</data>
+      <data key="d1">order_items</data>
+      <data key="d2">The order_items table records each product included in a customer's order, storing quantity, unit price, and line total for that item.</data>
+      <data key="d3">order_item_id</data>
+    </node>
+    <node id="column:order_items.order_item_id">
+      <data key="d0">column</data>
+      <data key="d4">order_item_id</data>
+      <data key="d5">order_items</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">Primary key, unique identifier for each order item record.</data>
+      <data key="d7">True</data>
+      <data key="d8">False</data>
+      <data key="d9">False</data>
+      <data key="d10" />
+    </node>
+    <node id="column:order_items.order_id">
+      <data key="d0">column</data>
+      <data key="d4">order_id</data>
+      <data key="d5">order_items</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">Foreign key referencing orders.order_id, identifies the order to which this item belongs.</data>
+      <data key="d7">False</data>
+      <data key="d8">True</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:order_items.product_id">
+      <data key="d0">column</data>
+      <data key="d4">product_id</data>
+      <data key="d5">order_items</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">Foreign key referencing products.product_id, identifies the product sold.</data>
+      <data key="d7">False</data>
+      <data key="d8">True</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:order_items.quantity">
+      <data key="d0">column</data>
+      <data key="d4">quantity</data>
+      <data key="d5">order_items</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">Number of units of the product ordered.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:order_items.unit_price">
+      <data key="d0">column</data>
+      <data key="d4">unit_price</data>
+      <data key="d5">order_items</data>
+      <data key="d6">REAL</data>
+      <data key="d2">Price per unit of the product at the time of the order.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:order_items.line_total">
+      <data key="d0">column</data>
+      <data key="d4">line_total</data>
+      <data key="d5">order_items</data>
+      <data key="d6">REAL</data>
+      <data key="d2">Total price for this line item (quantity multiplied by unit_price).</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="table:orders">
+      <data key="d0">table</data>
+      <data key="d1">orders</data>
+      <data key="d2">The orders table records each purchase made by a customer, capturing the customer, addresses, dates, status, and monetary totals.</data>
+      <data key="d3">order_id</data>
+    </node>
+    <node id="column:orders.order_id">
+      <data key="d0">column</data>
+      <data key="d4">order_id</data>
+      <data key="d5">orders</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">order_id is an INTEGER primary key that uniquely identifies each order; it may be NULL until assigned by the database.</data>
+      <data key="d7">True</data>
+      <data key="d8">False</data>
+      <data key="d9">False</data>
+      <data key="d10" />
+    </node>
+    <node id="column:orders.customer_id">
+      <data key="d0">column</data>
+      <data key="d4">customer_id</data>
+      <data key="d5">orders</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">customer_id is an INTEGER foreign key referencing customers.customer_id, indicating which customer placed the order; it cannot be NULL.</data>
+      <data key="d7">False</data>
+      <data key="d8">True</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:orders.shipping_address_id">
+      <data key="d0">column</data>
+      <data key="d4">shipping_address_id</data>
+      <data key="d5">orders</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">shipping_address_id is an INTEGER foreign key referencing addresses.address_id, specifying the shipping address for the order; it cannot be NULL.</data>
+      <data key="d7">False</data>
+      <data key="d8">True</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:orders.billing_address_id">
+      <data key="d0">column</data>
+      <data key="d4">billing_address_id</data>
+      <data key="d5">orders</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">billing_address_id is an INTEGER foreign key referencing addresses.address_id, specifying the billing address for the order; it cannot be NULL.</data>
+      <data key="d7">False</data>
+      <data key="d8">True</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:orders.order_date">
+      <data key="d0">column</data>
+      <data key="d4">order_date</data>
+      <data key="d5">orders</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">order_date is a TEXT field storing the date and time the order was placed, defaulting to the current timestamp if not provided; it cannot be NULL.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10">datetime('now')</data>
+    </node>
+    <node id="column:orders.status">
+      <data key="d0">column</data>
+      <data key="d4">status</data>
+      <data key="d5">orders</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">status is a TEXT field indicating the current state of the order (e.g., pending, shipped, completed), defaulting to 'pending'; it cannot be NULL.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10">'pending'</data>
+    </node>
+    <node id="column:orders.subtotal_amount">
+      <data key="d0">column</data>
+      <data key="d4">subtotal_amount</data>
+      <data key="d5">orders</data>
+      <data key="d6">REAL</data>
+      <data key="d2">subtotal_amount is a REAL field representing the total cost of items before discounts and shipping; it cannot be NULL.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:orders.discount_amount">
+      <data key="d0">column</data>
+      <data key="d4">discount_amount</data>
+      <data key="d5">orders</data>
+      <data key="d6">REAL</data>
+      <data key="d2">discount_amount is a REAL field indicating any discount applied to the order, defaulting to 0; it cannot be NULL.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10">0</data>
+    </node>
+    <node id="column:orders.shipping_cost">
+      <data key="d0">column</data>
+      <data key="d4">shipping_cost</data>
+      <data key="d5">orders</data>
+      <data key="d6">REAL</data>
+      <data key="d2">shipping_cost is a REAL field indicating the cost of shipping for the order, defaulting to 0; it cannot be NULL.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10">0</data>
+    </node>
+    <node id="column:orders.total_amount">
+      <data key="d0">column</data>
+      <data key="d4">total_amount</data>
+      <data key="d5">orders</data>
+      <data key="d6">REAL</data>
+      <data key="d2">total_amount is a REAL field representing the final amount charged to the customer, calculated as subtotal minus discount plus shipping; it cannot be NULL.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="table:payments">
+      <data key="d0">table</data>
+      <data key="d1">payments</data>
+      <data key="d2">The payments table records financial transactions for customer orders, storing details such as payment method, status, amount, and timestamps.</data>
+      <data key="d3">payment_id</data>
+    </node>
+    <node id="column:payments.payment_id">
+      <data key="d0">column</data>
+      <data key="d4">payment_id</data>
+      <data key="d5">payments</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">Unique identifier for each payment record (INTEGER, primary key).</data>
+      <data key="d7">True</data>
+      <data key="d8">False</data>
+      <data key="d9">False</data>
+      <data key="d10" />
+    </node>
+    <node id="column:payments.order_id">
+      <data key="d0">column</data>
+      <data key="d4">order_id</data>
+      <data key="d5">payments</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">Identifier linking the payment to a specific order (INTEGER, NOT NULL, foreign key to orders.order_id).</data>
+      <data key="d7">False</data>
+      <data key="d8">True</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:payments.payment_method">
+      <data key="d0">column</data>
+      <data key="d4">payment_method</data>
+      <data key="d5">payments</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">Method used for the payment (TEXT, NOT NULL).</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:payments.payment_status">
+      <data key="d0">column</data>
+      <data key="d4">payment_status</data>
+      <data key="d5">payments</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">Current status of the payment (TEXT, NOT NULL).</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:payments.amount">
+      <data key="d0">column</data>
+      <data key="d4">amount</data>
+      <data key="d5">payments</data>
+      <data key="d6">REAL</data>
+      <data key="d2">Monetary amount of the payment (REAL, NOT NULL).</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:payments.transaction_reference">
+      <data key="d0">column</data>
+      <data key="d4">transaction_reference</data>
+      <data key="d5">payments</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">External transaction reference or receipt number (TEXT, NOT NULL).</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:payments.paid_at">
+      <data key="d0">column</data>
+      <data key="d4">paid_at</data>
+      <data key="d5">payments</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">Timestamp when the payment was completed (TEXT, nullable).</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">False</data>
+      <data key="d10" />
+    </node>
+    <node id="table:products">
+      <data key="d0">table</data>
+      <data key="d1">products</data>
+      <data key="d2">The products table stores catalog items available for sale, including identifiers, SKUs, names, descriptions, pricing, and status flags.</data>
+      <data key="d3">product_id</data>
+    </node>
+    <node id="column:products.product_id">
+      <data key="d0">column</data>
+      <data key="d4">product_id</data>
+      <data key="d5">products</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">INTEGER primary key, unique identifier for each product; nullable due to autoincrement behavior.</data>
+      <data key="d7">True</data>
+      <data key="d8">False</data>
+      <data key="d9">False</data>
+      <data key="d10" />
+    </node>
+    <node id="column:products.sku">
+      <data key="d0">column</data>
+      <data key="d4">sku</data>
+      <data key="d5">products</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">TEXT, non-null, unique product stock-keeping unit code.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:products.name">
+      <data key="d0">column</data>
+      <data key="d4">name</data>
+      <data key="d5">products</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">TEXT, non-null, product name.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:products.description">
+      <data key="d0">column</data>
+      <data key="d4">description</data>
+      <data key="d5">products</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">TEXT, optional product description.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">False</data>
+      <data key="d10" />
+    </node>
+    <node id="column:products.category_id">
+      <data key="d0">column</data>
+      <data key="d4">category_id</data>
+      <data key="d5">products</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">INTEGER, non-null, foreign key referencing categories.category_id.</data>
+      <data key="d7">False</data>
+      <data key="d8">True</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:products.supplier_id">
+      <data key="d0">column</data>
+      <data key="d4">supplier_id</data>
+      <data key="d5">products</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">INTEGER, non-null, foreign key referencing suppliers.supplier_id.</data>
+      <data key="d7">False</data>
+      <data key="d8">True</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:products.price">
+      <data key="d0">column</data>
+      <data key="d4">price</data>
+      <data key="d5">products</data>
+      <data key="d6">REAL</data>
+      <data key="d2">REAL, non-null, product price.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:products.is_active">
+      <data key="d0">column</data>
+      <data key="d4">is_active</data>
+      <data key="d5">products</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">INTEGER, non-null, default 1 indicating the product is active (1) or inactive (0).</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10">1</data>
+    </node>
+    <node id="column:products.created_at">
+      <data key="d0">column</data>
+      <data key="d4">created_at</data>
+      <data key="d5">products</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">TEXT, non-null, default datetime('now') capturing creation timestamp.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10">datetime('now')</data>
+    </node>
+    <node id="table:reviews">
+      <data key="d0">table</data>
+      <data key="d1">reviews</data>
+      <data key="d2">The reviews table stores customer feedback on products, including rating, title, comment, verification status, and timestamps.</data>
+      <data key="d3">review_id</data>
+    </node>
+    <node id="column:reviews.review_id">
+      <data key="d0">column</data>
+      <data key="d4">review_id</data>
+      <data key="d5">reviews</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">INTEGER primary key, unique identifier for each review, nullable but typically auto-incremented by SQLite.</data>
+      <data key="d7">True</data>
+      <data key="d8">False</data>
+      <data key="d9">False</data>
+      <data key="d10" />
+    </node>
+    <node id="column:reviews.product_id">
+      <data key="d0">column</data>
+      <data key="d4">product_id</data>
+      <data key="d5">reviews</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">INTEGER foreign key referencing products.product_id, required, links review to the product being reviewed.</data>
+      <data key="d7">False</data>
+      <data key="d8">True</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:reviews.customer_id">
+      <data key="d0">column</data>
+      <data key="d4">customer_id</data>
+      <data key="d5">reviews</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">INTEGER foreign key referencing customers.customer_id, required, links review to the customer who wrote it.</data>
+      <data key="d7">False</data>
+      <data key="d8">True</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:reviews.rating">
+      <data key="d0">column</data>
+      <data key="d4">rating</data>
+      <data key="d5">reviews</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">INTEGER required, represents the star rating given by the customer.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:reviews.title">
+      <data key="d0">column</data>
+      <data key="d4">title</data>
+      <data key="d5">reviews</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">TEXT required, short headline of the review.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:reviews.comment">
+      <data key="d0">column</data>
+      <data key="d4">comment</data>
+      <data key="d5">reviews</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">TEXT optional, detailed review text.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">False</data>
+      <data key="d10" />
+    </node>
+    <node id="column:reviews.is_verified_purchase">
+      <data key="d0">column</data>
+      <data key="d4">is_verified_purchase</data>
+      <data key="d5">reviews</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">INTEGER required, defaults to 0, indicates whether the review comes from a verified purchase (1) or not (0).</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10">0</data>
+    </node>
+    <node id="column:reviews.created_at">
+      <data key="d0">column</data>
+      <data key="d4">created_at</data>
+      <data key="d5">reviews</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">TEXT required, defaults to datetime('now'), records when the review was created.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10">datetime('now')</data>
+    </node>
+    <node id="table:shipments">
+      <data key="d0">table</data>
+      <data key="d1">shipments</data>
+      <data key="d2">The shipments table records the shipping details for each order, linking shipments to orders and addresses and tracking carrier information and status.</data>
+      <data key="d3">shipment_id</data>
+    </node>
+    <node id="column:shipments.shipment_id">
+      <data key="d0">column</data>
+      <data key="d4">shipment_id</data>
+      <data key="d5">shipments</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">INTEGER primary key that uniquely identifies a shipment record.</data>
+      <data key="d7">True</data>
+      <data key="d8">False</data>
+      <data key="d9">False</data>
+      <data key="d10" />
+    </node>
+    <node id="column:shipments.order_id">
+      <data key="d0">column</data>
+      <data key="d4">order_id</data>
+      <data key="d5">shipments</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">INTEGER foreign key referencing orders.order_id; must be present for every shipment.</data>
+      <data key="d7">False</data>
+      <data key="d8">True</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:shipments.shipping_address_id">
+      <data key="d0">column</data>
+      <data key="d4">shipping_address_id</data>
+      <data key="d5">shipments</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">INTEGER foreign key referencing addresses.address_id; required to specify the delivery address.</data>
+      <data key="d7">False</data>
+      <data key="d8">True</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:shipments.carrier">
+      <data key="d0">column</data>
+      <data key="d4">carrier</data>
+      <data key="d5">shipments</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">TEXT non-null field indicating the shipping carrier (e.g., UPS, FedEx).</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:shipments.tracking_number">
+      <data key="d0">column</data>
+      <data key="d4">tracking_number</data>
+      <data key="d5">shipments</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">TEXT non-null field containing the carrier's tracking number for the shipment.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:shipments.shipment_status">
+      <data key="d0">column</data>
+      <data key="d4">shipment_status</data>
+      <data key="d5">shipments</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">TEXT non-null field representing the current status of the shipment (e.g., 'shipped', 'in transit', 'delivered').</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:shipments.shipped_at">
+      <data key="d0">column</data>
+      <data key="d4">shipped_at</data>
+      <data key="d5">shipments</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">TEXT optional timestamp of when the shipment was sent.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">False</data>
+      <data key="d10" />
+    </node>
+    <node id="column:shipments.delivered_at">
+      <data key="d0">column</data>
+      <data key="d4">delivered_at</data>
+      <data key="d5">shipments</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">TEXT optional timestamp of when the shipment was delivered.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">False</data>
+      <data key="d10" />
+    </node>
+    <node id="table:suppliers">
+      <data key="d0">table</data>
+      <data key="d1">suppliers</data>
+      <data key="d2">The suppliers table stores information about vendors that provide products to the e-commerce platform, including contact details and performance rating.</data>
+      <data key="d3">supplier_id</data>
+    </node>
+    <node id="column:suppliers.supplier_id">
+      <data key="d0">column</data>
+      <data key="d4">supplier_id</data>
+      <data key="d5">suppliers</data>
+      <data key="d6">INTEGER</data>
+      <data key="d2">Primary key, integer, unique identifier for each supplier.</data>
+      <data key="d7">True</data>
+      <data key="d8">False</data>
+      <data key="d9">False</data>
+      <data key="d10" />
+    </node>
+    <node id="column:suppliers.company_name">
+      <data key="d0">column</data>
+      <data key="d4">company_name</data>
+      <data key="d5">suppliers</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">Text, not null, name of the supplier company.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:suppliers.contact_name">
+      <data key="d0">column</data>
+      <data key="d4">contact_name</data>
+      <data key="d5">suppliers</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">Text, not null, name of the primary contact person.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:suppliers.contact_email">
+      <data key="d0">column</data>
+      <data key="d4">contact_email</data>
+      <data key="d5">suppliers</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">Text, not null, email address of the contact person.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:suppliers.phone">
+      <data key="d0">column</data>
+      <data key="d4">phone</data>
+      <data key="d5">suppliers</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">Text, optional, phone number of the supplier.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">False</data>
+      <data key="d10" />
+    </node>
+    <node id="column:suppliers.country">
+      <data key="d0">column</data>
+      <data key="d4">country</data>
+      <data key="d5">suppliers</data>
+      <data key="d6">TEXT</data>
+      <data key="d2">Text, not null, country where the supplier is located.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">True</data>
+      <data key="d10" />
+    </node>
+    <node id="column:suppliers.rating">
+      <data key="d0">column</data>
+      <data key="d4">rating</data>
+      <data key="d5">suppliers</data>
+      <data key="d6">REAL</data>
+      <data key="d2">Real, optional, performance rating of the supplier.</data>
+      <data key="d7">False</data>
+      <data key="d8">False</data>
+      <data key="d9">False</data>
+      <data key="d10" />
+    </node>
+    <edge source="table:addresses" target="column:addresses.address_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">addresses</data>
+      <data key="d13">address_id</data>
+    </edge>
+    <edge source="table:addresses" target="column:addresses.customer_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">addresses</data>
+      <data key="d13">customer_id</data>
+    </edge>
+    <edge source="table:addresses" target="column:addresses.address_type" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">addresses</data>
+      <data key="d13">address_type</data>
+    </edge>
+    <edge source="table:addresses" target="column:addresses.street_line1" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">addresses</data>
+      <data key="d13">street_line1</data>
+    </edge>
+    <edge source="table:addresses" target="column:addresses.street_line2" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">addresses</data>
+      <data key="d13">street_line2</data>
+    </edge>
+    <edge source="table:addresses" target="column:addresses.city" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">addresses</data>
+      <data key="d13">city</data>
+    </edge>
+    <edge source="table:addresses" target="column:addresses.state" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">addresses</data>
+      <data key="d13">state</data>
+    </edge>
+    <edge source="table:addresses" target="column:addresses.postal_code" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">addresses</data>
+      <data key="d13">postal_code</data>
+    </edge>
+    <edge source="table:addresses" target="column:addresses.country" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">addresses</data>
+      <data key="d13">country</data>
+    </edge>
+    <edge source="table:addresses" target="column:addresses.is_default" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">addresses</data>
+      <data key="d13">is_default</data>
+    </edge>
+    <edge source="column:addresses.customer_id" target="column:customers.customer_id" id="REFERENCES:addresses.customer_id-&gt;customers.customer_id:0">
+      <data key="d11">REFERENCES</data>
+      <data key="d14">addresses</data>
+      <data key="d15">customer_id</data>
+      <data key="d16">customers</data>
+      <data key="d17">customer_id</data>
+      <data key="d18">NO ACTION</data>
+      <data key="d19">CASCADE</data>
+      <data key="d20">The addresses table's customer_id column references the customers table's customer_id column, establishing a relationship between an address and its owning customer.</data>
+    </edge>
+    <edge source="table:cart_items" target="column:cart_items.cart_item_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">cart_items</data>
+      <data key="d13">cart_item_id</data>
+    </edge>
+    <edge source="table:cart_items" target="column:cart_items.cart_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">cart_items</data>
+      <data key="d13">cart_id</data>
+    </edge>
+    <edge source="table:cart_items" target="column:cart_items.product_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">cart_items</data>
+      <data key="d13">product_id</data>
+    </edge>
+    <edge source="table:cart_items" target="column:cart_items.quantity" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">cart_items</data>
+      <data key="d13">quantity</data>
+    </edge>
+    <edge source="table:cart_items" target="column:cart_items.added_at" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">cart_items</data>
+      <data key="d13">added_at</data>
+    </edge>
+    <edge source="column:cart_items.cart_id" target="column:carts.cart_id" id="REFERENCES:cart_items.cart_id-&gt;carts.cart_id:1">
+      <data key="d11">REFERENCES</data>
+      <data key="d14">cart_items</data>
+      <data key="d15">cart_id</data>
+      <data key="d16">carts</data>
+      <data key="d17">cart_id</data>
+      <data key="d18">NO ACTION</data>
+      <data key="d19">CASCADE</data>
+      <data key="d20">In cart_items, the cart_id column references carts.cart_id, linking each cart item to its cart.</data>
+    </edge>
+    <edge source="column:cart_items.product_id" target="column:products.product_id" id="REFERENCES:cart_items.product_id-&gt;products.product_id:0">
+      <data key="d11">REFERENCES</data>
+      <data key="d14">cart_items</data>
+      <data key="d15">product_id</data>
+      <data key="d16">products</data>
+      <data key="d17">product_id</data>
+      <data key="d18">NO ACTION</data>
+      <data key="d19">CASCADE</data>
+      <data key="d20">In cart_items, the product_id column references products.product_id, linking each cart item to its product.</data>
+    </edge>
+    <edge source="table:carts" target="column:carts.cart_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">carts</data>
+      <data key="d13">cart_id</data>
+    </edge>
+    <edge source="table:carts" target="column:carts.customer_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">carts</data>
+      <data key="d13">customer_id</data>
+    </edge>
+    <edge source="table:carts" target="column:carts.status" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">carts</data>
+      <data key="d13">status</data>
+    </edge>
+    <edge source="table:carts" target="column:carts.updated_at" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">carts</data>
+      <data key="d13">updated_at</data>
+    </edge>
+    <edge source="column:carts.customer_id" target="column:customers.customer_id" id="REFERENCES:carts.customer_id-&gt;customers.customer_id:0">
+      <data key="d11">REFERENCES</data>
+      <data key="d14">carts</data>
+      <data key="d15">customer_id</data>
+      <data key="d16">customers</data>
+      <data key="d17">customer_id</data>
+      <data key="d18">NO ACTION</data>
+      <data key="d19">CASCADE</data>
+      <data key="d20">The carts.customer_id column references customers.customer_id, establishing a relationship between a cart and its owning customer.</data>
+    </edge>
+    <edge source="table:categories" target="column:categories.category_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">categories</data>
+      <data key="d13">category_id</data>
+    </edge>
+    <edge source="table:categories" target="column:categories.name" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">categories</data>
+      <data key="d13">name</data>
+    </edge>
+    <edge source="table:categories" target="column:categories.description" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">categories</data>
+      <data key="d13">description</data>
+    </edge>
+    <edge source="table:categories" target="column:categories.parent_category_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">categories</data>
+      <data key="d13">parent_category_id</data>
+    </edge>
+    <edge source="column:categories.parent_category_id" target="column:categories.category_id" id="REFERENCES:categories.parent_category_id-&gt;categories.category_id:0">
+      <data key="d11">REFERENCES</data>
+      <data key="d14">categories</data>
+      <data key="d15">parent_category_id</data>
+      <data key="d16">categories</data>
+      <data key="d17">category_id</data>
+      <data key="d18">NO ACTION</data>
+      <data key="d19">SET NULL</data>
+      <data key="d20">The categories table's parent_category_id column references the categories table's category_id column to create a self-referential hierarchy.</data>
+    </edge>
+    <edge source="table:coupons" target="column:coupons.coupon_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">coupons</data>
+      <data key="d13">coupon_id</data>
+    </edge>
+    <edge source="table:coupons" target="column:coupons.code" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">coupons</data>
+      <data key="d13">code</data>
+    </edge>
+    <edge source="table:coupons" target="column:coupons.description" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">coupons</data>
+      <data key="d13">description</data>
+    </edge>
+    <edge source="table:coupons" target="column:coupons.discount_type" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">coupons</data>
+      <data key="d13">discount_type</data>
+    </edge>
+    <edge source="table:coupons" target="column:coupons.discount_value" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">coupons</data>
+      <data key="d13">discount_value</data>
+    </edge>
+    <edge source="table:coupons" target="column:coupons.min_order_amount" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">coupons</data>
+      <data key="d13">min_order_amount</data>
+    </edge>
+    <edge source="table:coupons" target="column:coupons.valid_from" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">coupons</data>
+      <data key="d13">valid_from</data>
+    </edge>
+    <edge source="table:coupons" target="column:coupons.valid_until" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">coupons</data>
+      <data key="d13">valid_until</data>
+    </edge>
+    <edge source="table:coupons" target="column:coupons.is_active" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">coupons</data>
+      <data key="d13">is_active</data>
+    </edge>
+    <edge source="table:customers" target="column:customers.customer_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">customers</data>
+      <data key="d13">customer_id</data>
+    </edge>
+    <edge source="table:customers" target="column:customers.first_name" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">customers</data>
+      <data key="d13">first_name</data>
+    </edge>
+    <edge source="table:customers" target="column:customers.last_name" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">customers</data>
+      <data key="d13">last_name</data>
+    </edge>
+    <edge source="table:customers" target="column:customers.email" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">customers</data>
+      <data key="d13">email</data>
+    </edge>
+    <edge source="table:customers" target="column:customers.phone" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">customers</data>
+      <data key="d13">phone</data>
+    </edge>
+    <edge source="table:customers" target="column:customers.account_status" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">customers</data>
+      <data key="d13">account_status</data>
+    </edge>
+    <edge source="table:customers" target="column:customers.created_at" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">customers</data>
+      <data key="d13">created_at</data>
+    </edge>
+    <edge source="table:inventory" target="column:inventory.inventory_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">inventory</data>
+      <data key="d13">inventory_id</data>
+    </edge>
+    <edge source="table:inventory" target="column:inventory.product_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">inventory</data>
+      <data key="d13">product_id</data>
+    </edge>
+    <edge source="table:inventory" target="column:inventory.warehouse_location" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">inventory</data>
+      <data key="d13">warehouse_location</data>
+    </edge>
+    <edge source="table:inventory" target="column:inventory.quantity_on_hand" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">inventory</data>
+      <data key="d13">quantity_on_hand</data>
+    </edge>
+    <edge source="table:inventory" target="column:inventory.reserved_quantity" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">inventory</data>
+      <data key="d13">reserved_quantity</data>
+    </edge>
+    <edge source="table:inventory" target="column:inventory.reorder_level" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">inventory</data>
+      <data key="d13">reorder_level</data>
+    </edge>
+    <edge source="table:inventory" target="column:inventory.last_restocked_at" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">inventory</data>
+      <data key="d13">last_restocked_at</data>
+    </edge>
+    <edge source="column:inventory.product_id" target="column:products.product_id" id="REFERENCES:inventory.product_id-&gt;products.product_id:0">
+      <data key="d11">REFERENCES</data>
+      <data key="d14">inventory</data>
+      <data key="d15">product_id</data>
+      <data key="d16">products</data>
+      <data key="d17">product_id</data>
+      <data key="d18">NO ACTION</data>
+      <data key="d19">CASCADE</data>
+      <data key="d20">The inventory table's product_id column references the products table's product_id column, linking each inventory record to its corresponding product.</data>
+    </edge>
+    <edge source="table:order_coupons" target="column:order_coupons.order_coupon_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">order_coupons</data>
+      <data key="d13">order_coupon_id</data>
+    </edge>
+    <edge source="table:order_coupons" target="column:order_coupons.order_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">order_coupons</data>
+      <data key="d13">order_id</data>
+    </edge>
+    <edge source="table:order_coupons" target="column:order_coupons.coupon_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">order_coupons</data>
+      <data key="d13">coupon_id</data>
+    </edge>
+    <edge source="table:order_coupons" target="column:order_coupons.discount_applied" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">order_coupons</data>
+      <data key="d13">discount_applied</data>
+    </edge>
+    <edge source="column:order_coupons.order_id" target="column:orders.order_id" id="REFERENCES:order_coupons.order_id-&gt;orders.order_id:1">
+      <data key="d11">REFERENCES</data>
+      <data key="d14">order_coupons</data>
+      <data key="d15">order_id</data>
+      <data key="d16">orders</data>
+      <data key="d17">order_id</data>
+      <data key="d18">NO ACTION</data>
+      <data key="d19">CASCADE</data>
+      <data key="d20">In the order_coupons table, the order_id column references the order_id column of the orders table, linking each coupon application to the specific order.</data>
+    </edge>
+    <edge source="column:order_coupons.coupon_id" target="column:coupons.coupon_id" id="REFERENCES:order_coupons.coupon_id-&gt;coupons.coupon_id:0">
+      <data key="d11">REFERENCES</data>
+      <data key="d14">order_coupons</data>
+      <data key="d15">coupon_id</data>
+      <data key="d16">coupons</data>
+      <data key="d17">coupon_id</data>
+      <data key="d18">NO ACTION</data>
+      <data key="d19">RESTRICT</data>
+      <data key="d20">In the order_coupons table, the coupon_id column references the coupon_id column of the coupons table, linking each applied coupon to its definition.</data>
+    </edge>
+    <edge source="table:order_items" target="column:order_items.order_item_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">order_items</data>
+      <data key="d13">order_item_id</data>
+    </edge>
+    <edge source="table:order_items" target="column:order_items.order_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">order_items</data>
+      <data key="d13">order_id</data>
+    </edge>
+    <edge source="table:order_items" target="column:order_items.product_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">order_items</data>
+      <data key="d13">product_id</data>
+    </edge>
+    <edge source="table:order_items" target="column:order_items.quantity" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">order_items</data>
+      <data key="d13">quantity</data>
+    </edge>
+    <edge source="table:order_items" target="column:order_items.unit_price" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">order_items</data>
+      <data key="d13">unit_price</data>
+    </edge>
+    <edge source="table:order_items" target="column:order_items.line_total" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">order_items</data>
+      <data key="d13">line_total</data>
+    </edge>
+    <edge source="column:order_items.order_id" target="column:orders.order_id" id="REFERENCES:order_items.order_id-&gt;orders.order_id:1">
+      <data key="d11">REFERENCES</data>
+      <data key="d14">order_items</data>
+      <data key="d15">order_id</data>
+      <data key="d16">orders</data>
+      <data key="d17">order_id</data>
+      <data key="d18">NO ACTION</data>
+      <data key="d19">CASCADE</data>
+      <data key="d20">The order_items.order_id column references orders.order_id, linking each order item to its parent order.</data>
+    </edge>
+    <edge source="column:order_items.product_id" target="column:products.product_id" id="REFERENCES:order_items.product_id-&gt;products.product_id:0">
+      <data key="d11">REFERENCES</data>
+      <data key="d14">order_items</data>
+      <data key="d15">product_id</data>
+      <data key="d16">products</data>
+      <data key="d17">product_id</data>
+      <data key="d18">NO ACTION</data>
+      <data key="d19">RESTRICT</data>
+      <data key="d20">The order_items.product_id column references products.product_id, linking each order item to its product.</data>
+    </edge>
+    <edge source="table:orders" target="column:orders.order_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">orders</data>
+      <data key="d13">order_id</data>
+    </edge>
+    <edge source="table:orders" target="column:orders.customer_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">orders</data>
+      <data key="d13">customer_id</data>
+    </edge>
+    <edge source="table:orders" target="column:orders.shipping_address_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">orders</data>
+      <data key="d13">shipping_address_id</data>
+    </edge>
+    <edge source="table:orders" target="column:orders.billing_address_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">orders</data>
+      <data key="d13">billing_address_id</data>
+    </edge>
+    <edge source="table:orders" target="column:orders.order_date" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">orders</data>
+      <data key="d13">order_date</data>
+    </edge>
+    <edge source="table:orders" target="column:orders.status" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">orders</data>
+      <data key="d13">status</data>
+    </edge>
+    <edge source="table:orders" target="column:orders.subtotal_amount" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">orders</data>
+      <data key="d13">subtotal_amount</data>
+    </edge>
+    <edge source="table:orders" target="column:orders.discount_amount" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">orders</data>
+      <data key="d13">discount_amount</data>
+    </edge>
+    <edge source="table:orders" target="column:orders.shipping_cost" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">orders</data>
+      <data key="d13">shipping_cost</data>
+    </edge>
+    <edge source="table:orders" target="column:orders.total_amount" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">orders</data>
+      <data key="d13">total_amount</data>
+    </edge>
+    <edge source="column:orders.customer_id" target="column:customers.customer_id" id="REFERENCES:orders.customer_id-&gt;customers.customer_id:2">
+      <data key="d11">REFERENCES</data>
+      <data key="d14">orders</data>
+      <data key="d15">customer_id</data>
+      <data key="d16">customers</data>
+      <data key="d17">customer_id</data>
+      <data key="d18">NO ACTION</data>
+      <data key="d19">RESTRICT</data>
+      <data key="d20">The orders table's customer_id column references customers.customer_id, linking each order to the customer who placed it.</data>
+    </edge>
+    <edge source="column:orders.shipping_address_id" target="column:addresses.address_id" id="REFERENCES:orders.shipping_address_id-&gt;addresses.address_id:1">
+      <data key="d11">REFERENCES</data>
+      <data key="d14">orders</data>
+      <data key="d15">shipping_address_id</data>
+      <data key="d16">addresses</data>
+      <data key="d17">address_id</data>
+      <data key="d18">NO ACTION</data>
+      <data key="d19">RESTRICT</data>
+      <data key="d20">The orders table's shipping_address_id column references addresses.address_id, linking each order to its shipping address.</data>
+    </edge>
+    <edge source="column:orders.billing_address_id" target="column:addresses.address_id" id="REFERENCES:orders.billing_address_id-&gt;addresses.address_id:0">
+      <data key="d11">REFERENCES</data>
+      <data key="d14">orders</data>
+      <data key="d15">billing_address_id</data>
+      <data key="d16">addresses</data>
+      <data key="d17">address_id</data>
+      <data key="d18">NO ACTION</data>
+      <data key="d19">RESTRICT</data>
+      <data key="d20">The orders table's billing_address_id column references addresses.address_id, linking each order to its billing address.</data>
+    </edge>
+    <edge source="table:payments" target="column:payments.payment_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">payments</data>
+      <data key="d13">payment_id</data>
+    </edge>
+    <edge source="table:payments" target="column:payments.order_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">payments</data>
+      <data key="d13">order_id</data>
+    </edge>
+    <edge source="table:payments" target="column:payments.payment_method" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">payments</data>
+      <data key="d13">payment_method</data>
+    </edge>
+    <edge source="table:payments" target="column:payments.payment_status" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">payments</data>
+      <data key="d13">payment_status</data>
+    </edge>
+    <edge source="table:payments" target="column:payments.amount" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">payments</data>
+      <data key="d13">amount</data>
+    </edge>
+    <edge source="table:payments" target="column:payments.transaction_reference" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">payments</data>
+      <data key="d13">transaction_reference</data>
+    </edge>
+    <edge source="table:payments" target="column:payments.paid_at" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">payments</data>
+      <data key="d13">paid_at</data>
+    </edge>
+    <edge source="column:payments.order_id" target="column:orders.order_id" id="REFERENCES:payments.order_id-&gt;orders.order_id:0">
+      <data key="d11">REFERENCES</data>
+      <data key="d14">payments</data>
+      <data key="d15">order_id</data>
+      <data key="d16">orders</data>
+      <data key="d17">order_id</data>
+      <data key="d18">NO ACTION</data>
+      <data key="d19">CASCADE</data>
+      <data key="d20">The payments table's order_id column references the orders table's order_id column.</data>
+    </edge>
+    <edge source="table:products" target="column:products.product_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">products</data>
+      <data key="d13">product_id</data>
+    </edge>
+    <edge source="table:products" target="column:products.sku" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">products</data>
+      <data key="d13">sku</data>
+    </edge>
+    <edge source="table:products" target="column:products.name" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">products</data>
+      <data key="d13">name</data>
+    </edge>
+    <edge source="table:products" target="column:products.description" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">products</data>
+      <data key="d13">description</data>
+    </edge>
+    <edge source="table:products" target="column:products.category_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">products</data>
+      <data key="d13">category_id</data>
+    </edge>
+    <edge source="table:products" target="column:products.supplier_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">products</data>
+      <data key="d13">supplier_id</data>
+    </edge>
+    <edge source="table:products" target="column:products.price" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">products</data>
+      <data key="d13">price</data>
+    </edge>
+    <edge source="table:products" target="column:products.is_active" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">products</data>
+      <data key="d13">is_active</data>
+    </edge>
+    <edge source="table:products" target="column:products.created_at" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">products</data>
+      <data key="d13">created_at</data>
+    </edge>
+    <edge source="column:products.category_id" target="column:categories.category_id" id="REFERENCES:products.category_id-&gt;categories.category_id:1">
+      <data key="d11">REFERENCES</data>
+      <data key="d14">products</data>
+      <data key="d15">category_id</data>
+      <data key="d16">categories</data>
+      <data key="d17">category_id</data>
+      <data key="d18">NO ACTION</data>
+      <data key="d19">RESTRICT</data>
+      <data key="d20">The products table's category_id column references categories.category_id, linking each product to its category.</data>
+    </edge>
+    <edge source="column:products.supplier_id" target="column:suppliers.supplier_id" id="REFERENCES:products.supplier_id-&gt;suppliers.supplier_id:0">
+      <data key="d11">REFERENCES</data>
+      <data key="d14">products</data>
+      <data key="d15">supplier_id</data>
+      <data key="d16">suppliers</data>
+      <data key="d17">supplier_id</data>
+      <data key="d18">NO ACTION</data>
+      <data key="d19">RESTRICT</data>
+      <data key="d20">The products table's supplier_id column references suppliers.supplier_id, linking each product to its supplier.</data>
+    </edge>
+    <edge source="table:reviews" target="column:reviews.review_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">reviews</data>
+      <data key="d13">review_id</data>
+    </edge>
+    <edge source="table:reviews" target="column:reviews.product_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">reviews</data>
+      <data key="d13">product_id</data>
+    </edge>
+    <edge source="table:reviews" target="column:reviews.customer_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">reviews</data>
+      <data key="d13">customer_id</data>
+    </edge>
+    <edge source="table:reviews" target="column:reviews.rating" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">reviews</data>
+      <data key="d13">rating</data>
+    </edge>
+    <edge source="table:reviews" target="column:reviews.title" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">reviews</data>
+      <data key="d13">title</data>
+    </edge>
+    <edge source="table:reviews" target="column:reviews.comment" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">reviews</data>
+      <data key="d13">comment</data>
+    </edge>
+    <edge source="table:reviews" target="column:reviews.is_verified_purchase" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">reviews</data>
+      <data key="d13">is_verified_purchase</data>
+    </edge>
+    <edge source="table:reviews" target="column:reviews.created_at" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">reviews</data>
+      <data key="d13">created_at</data>
+    </edge>
+    <edge source="column:reviews.product_id" target="column:products.product_id" id="REFERENCES:reviews.product_id-&gt;products.product_id:1">
+      <data key="d11">REFERENCES</data>
+      <data key="d14">reviews</data>
+      <data key="d15">product_id</data>
+      <data key="d16">products</data>
+      <data key="d17">product_id</data>
+      <data key="d18">NO ACTION</data>
+      <data key="d19">CASCADE</data>
+      <data key="d20">The reviews table's product_id column references the products table's product_id column, linking each review to the product being reviewed.</data>
+    </edge>
+    <edge source="column:reviews.customer_id" target="column:customers.customer_id" id="REFERENCES:reviews.customer_id-&gt;customers.customer_id:0">
+      <data key="d11">REFERENCES</data>
+      <data key="d14">reviews</data>
+      <data key="d15">customer_id</data>
+      <data key="d16">customers</data>
+      <data key="d17">customer_id</data>
+      <data key="d18">NO ACTION</data>
+      <data key="d19">CASCADE</data>
+      <data key="d20">The reviews table's customer_id column references the customers table's customer_id column, linking each review to its author.</data>
+    </edge>
+    <edge source="table:shipments" target="column:shipments.shipment_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">shipments</data>
+      <data key="d13">shipment_id</data>
+    </edge>
+    <edge source="table:shipments" target="column:shipments.order_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">shipments</data>
+      <data key="d13">order_id</data>
+    </edge>
+    <edge source="table:shipments" target="column:shipments.shipping_address_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">shipments</data>
+      <data key="d13">shipping_address_id</data>
+    </edge>
+    <edge source="table:shipments" target="column:shipments.carrier" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">shipments</data>
+      <data key="d13">carrier</data>
+    </edge>
+    <edge source="table:shipments" target="column:shipments.tracking_number" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">shipments</data>
+      <data key="d13">tracking_number</data>
+    </edge>
+    <edge source="table:shipments" target="column:shipments.shipment_status" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">shipments</data>
+      <data key="d13">shipment_status</data>
+    </edge>
+    <edge source="table:shipments" target="column:shipments.shipped_at" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">shipments</data>
+      <data key="d13">shipped_at</data>
+    </edge>
+    <edge source="table:shipments" target="column:shipments.delivered_at" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">shipments</data>
+      <data key="d13">delivered_at</data>
+    </edge>
+    <edge source="column:shipments.order_id" target="column:orders.order_id" id="REFERENCES:shipments.order_id-&gt;orders.order_id:1">
+      <data key="d11">REFERENCES</data>
+      <data key="d14">shipments</data>
+      <data key="d15">order_id</data>
+      <data key="d16">orders</data>
+      <data key="d17">order_id</data>
+      <data key="d18">NO ACTION</data>
+      <data key="d19">CASCADE</data>
+      <data key="d20">The shipments table's order_id column references the orders table's order_id column, associating each shipment with the order it fulfills.</data>
+    </edge>
+    <edge source="column:shipments.shipping_address_id" target="column:addresses.address_id" id="REFERENCES:shipments.shipping_address_id-&gt;addresses.address_id:0">
+      <data key="d11">REFERENCES</data>
+      <data key="d14">shipments</data>
+      <data key="d15">shipping_address_id</data>
+      <data key="d16">addresses</data>
+      <data key="d17">address_id</data>
+      <data key="d18">NO ACTION</data>
+      <data key="d19">RESTRICT</data>
+      <data key="d20">The shipments table's shipping_address_id column references the addresses table's address_id column, linking each shipment to its delivery address.</data>
+    </edge>
+    <edge source="table:suppliers" target="column:suppliers.supplier_id" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">suppliers</data>
+      <data key="d13">supplier_id</data>
+    </edge>
+    <edge source="table:suppliers" target="column:suppliers.company_name" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">suppliers</data>
+      <data key="d13">company_name</data>
+    </edge>
+    <edge source="table:suppliers" target="column:suppliers.contact_name" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">suppliers</data>
+      <data key="d13">contact_name</data>
+    </edge>
+    <edge source="table:suppliers" target="column:suppliers.contact_email" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">suppliers</data>
+      <data key="d13">contact_email</data>
+    </edge>
+    <edge source="table:suppliers" target="column:suppliers.phone" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">suppliers</data>
+      <data key="d13">phone</data>
+    </edge>
+    <edge source="table:suppliers" target="column:suppliers.country" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">suppliers</data>
+      <data key="d13">country</data>
+    </edge>
+    <edge source="table:suppliers" target="column:suppliers.rating" id="HAS_COLUMN">
+      <data key="d11">HAS_COLUMN</data>
+      <data key="d12">suppliers</data>
+      <data key="d13">rating</data>
+    </edge>
+  </graph>
+</graphml>

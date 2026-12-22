@@ -1,0 +1,58 @@
+table_name: order_coupons
+table_description: The order_coupons table records coupons applied to individual orders, storing the discount
+  amount applied per coupon per order.
+primary_keys:
+- order_coupon_id
+columns:
+- name: order_coupon_id
+  type: INTEGER
+  not_null: false
+  default_value: null
+  is_primary_key: true
+  description: A unique integer identifier for each coupon application record, serving as the primary
+    key.
+- name: order_id
+  type: INTEGER
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: An integer foreign key referencing orders.order_id, indicating which order the coupon was
+    applied to; this field is required.
+- name: coupon_id
+  type: INTEGER
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: An integer foreign key referencing coupons.coupon_id, indicating which coupon was applied;
+    this field is required.
+- name: discount_applied
+  type: REAL
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: A real number representing the monetary discount applied to the order by this coupon; this
+    field is required.
+foreign_keys:
+- column: coupon_id
+  referenced_table: coupons
+  referenced_column: coupon_id
+  on_update: NO ACTION
+  on_delete: RESTRICT
+- column: order_id
+  referenced_table: orders
+  referenced_column: order_id
+  on_update: NO ACTION
+  on_delete: CASCADE
+relationships:
+- source_table: order_coupons
+  source_column: coupon_id
+  referenced_table: coupons
+  referenced_column: coupon_id
+  description: In the order_coupons table, the coupon_id column references the coupon_id column of the
+    coupons table, linking each applied coupon to its definition.
+- source_table: order_coupons
+  source_column: order_id
+  referenced_table: orders
+  referenced_column: order_id
+  description: In the order_coupons table, the order_id column references the order_id column of the orders
+    table, linking each coupon application to the specific order.

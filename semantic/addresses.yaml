@@ -1,0 +1,81 @@
+table_name: addresses
+table_description: The addresses table stores physical address records for customers, including billing
+  and shipping locations, and indicates which address is the default for each customer.
+primary_keys:
+- address_id
+columns:
+- name: address_id
+  type: INTEGER
+  not_null: false
+  default_value: null
+  is_primary_key: true
+  description: INTEGER primary key, unique identifier for each address record.
+- name: customer_id
+  type: INTEGER
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: INTEGER foreign key referencing customers.customer_id, identifies the customer to whom
+    the address belongs; cannot be null.
+- name: address_type
+  type: TEXT
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: TEXT not null, indicates the type of address (e.g., 'billing', 'shipping').
+- name: street_line1
+  type: TEXT
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: TEXT not null, first line of the street address.
+- name: street_line2
+  type: TEXT
+  not_null: false
+  default_value: null
+  is_primary_key: false
+  description: TEXT optional, second line of the street address.
+- name: city
+  type: TEXT
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: TEXT not null, city component of the address.
+- name: state
+  type: TEXT
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: TEXT not null, state or province component of the address.
+- name: postal_code
+  type: TEXT
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: TEXT not null, postal or ZIP code component of the address.
+- name: country
+  type: TEXT
+  not_null: true
+  default_value: '''USA'''
+  is_primary_key: false
+  description: TEXT not null, default value 'USA', country component of the address.
+- name: is_default
+  type: INTEGER
+  not_null: true
+  default_value: '0'
+  is_primary_key: false
+  description: INTEGER not null, default 0, flag indicating whether this address is the customer's default
+    address (1 for true, 0 for false).
+foreign_keys:
+- column: customer_id
+  referenced_table: customers
+  referenced_column: customer_id
+  on_update: NO ACTION
+  on_delete: CASCADE
+relationships:
+- source_table: addresses
+  source_column: customer_id
+  referenced_table: customers
+  referenced_column: customer_id
+  description: The addresses table's customer_id column references the customers table's customer_id column,
+    establishing a relationship between an address and its owning customer.

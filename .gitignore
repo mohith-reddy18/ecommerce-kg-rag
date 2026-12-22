@@ -1,0 +1,68 @@
+# Environment secrets (keep .env.example templates tracked)
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
+*.pem
+*.key
+
+# Python bytecode, test caches, & coverage
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.tox/
+.nox/
+.cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Build & packaging
+build/
+dist/
+*.egg-info/
+
+# Generated local SQLite / temp / log / legacy vector artifacts
+# (Keep data/extracted_schema.json, data/knowledge_graph/, and semantic/ tracked)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.tmp
+*.bak
+*.log
+data/chroma_db/
+
+# Node, Vite, Vercel, & frontend dependencies/builds
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/dist-ssr/
+.vercel/
+frontend/.vercel/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Editor & OS files
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+Desktop.ini

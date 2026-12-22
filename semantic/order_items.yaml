@@ -1,0 +1,66 @@
+table_name: order_items
+table_description: The order_items table records each product included in a customer's order, storing
+  quantity, unit price, and line total for that item.
+primary_keys:
+- order_item_id
+columns:
+- name: order_item_id
+  type: INTEGER
+  not_null: false
+  default_value: null
+  is_primary_key: true
+  description: Primary key, unique identifier for each order item record.
+- name: order_id
+  type: INTEGER
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: Foreign key referencing orders.order_id, identifies the order to which this item belongs.
+- name: product_id
+  type: INTEGER
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: Foreign key referencing products.product_id, identifies the product sold.
+- name: quantity
+  type: INTEGER
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: Number of units of the product ordered.
+- name: unit_price
+  type: REAL
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: Price per unit of the product at the time of the order.
+- name: line_total
+  type: REAL
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: Total price for this line item (quantity multiplied by unit_price).
+foreign_keys:
+- column: product_id
+  referenced_table: products
+  referenced_column: product_id
+  on_update: NO ACTION
+  on_delete: RESTRICT
+- column: order_id
+  referenced_table: orders
+  referenced_column: order_id
+  on_update: NO ACTION
+  on_delete: CASCADE
+relationships:
+- source_table: order_items
+  source_column: product_id
+  referenced_table: products
+  referenced_column: product_id
+  description: The order_items.product_id column references products.product_id, linking each order item
+    to its product.
+- source_table: order_items
+  source_column: order_id
+  referenced_table: orders
+  referenced_column: order_id
+  description: The order_items.order_id column references orders.order_id, linking each order item to
+    its parent order.

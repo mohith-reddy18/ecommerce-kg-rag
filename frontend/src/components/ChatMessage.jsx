@@ -1,0 +1,192 @@
+import React, { useMemo } from "react";
+import { AlertCircle, BookOpen, Clock, Database, GitBranch, Info, Table2, Terminal } from "lucide-react";
+import { buildResponseCitations } from "../utils/querySubgraph.js";
+
+function formatColumnPreview(columns) {
+  if (!columns || columns.length === 0) {
+    return "";
+  }
+  const names = columns.slice(0, 3).map((c) => c.column_name);
+  if (columns.length > 3) {
+    names.push(`+${columns.length - 3}`);
+  }
+  return `(${names.join(", ")})`;
+}
+
+export default function ChatMessage({ message, isSelected, onViewCitations }) {
+  if (message.role === "user") {
+    return (
+      <div className="msg-row msg-row-user">
+        <div className="msg-bubble msg-user">
+          <div className="msg-role">You</div>
+          <p className="msg-text">{message.content}</p>
+        </div>
+      </div>
+    );
+  }
+
+  const data = message.data || {};
+  const results = data.query_results || { columns: [], rows: [], row_count: 0 };
+  const hasError = Boolean(message.error || data.error);
+  const errorText = message.error || data.error;
+
+  const citations = useMemo(() => {
+    if (message.error) return null;
+    return buildResponseCitations(data);
+  }, [message.error, data]);
+
+  const hasInspectableEvidence = Boolean(
+    !message.error &&
+      (citations?.inlineCitations?.length > 0 ||
+        (data.retrieved_tables && data.retrieved_tables.length > 0) ||
+        data.generated_sql)
+  );
+
+  return (
+    <div className="msg-row msg-row-assistant">
+      <div className={`msg-bubble msg-assistant ${isSelected ? "msg-selected" : ""}`}>
+        <div className="msg-header">
+          <span className="msg-role">Assistant</span>
+          <div className="msg-actions-row">
+            {typeof data.execution_duration_ms === "number" && (
+              <span className="meta-pill">
+                <Clock size={12} />
+                {data.execution_duration_ms.toFixed(0)} ms
+                {typeof data.sql_duration_ms === "number" && data.sql_duration_ms > 0
+                  ? ` · SQL ${data.sql_duration_ms.toFixed(1)} ms`
+                  : ""}
+              </span>
+            )}
+            {hasInspectableEvidence && (
+              <button
+                type="button"
+                className="btn-citation-link"
+                onClick={() => onViewCitations(message.id, null)}
+              >
+                <BookOpen size={13} />
+                View Citations
+              </button>
+            )}
+          </div>
+        </div>
+
+        <p className="msg-text">{message.content}</p>
+
+        {!message.error && citations && (
+          <div className="chat-citations-box" aria-label="Database sources used">
+            {citations.hasVerifiedSources && citations.inlineCitations.length > 0 ? (
+              <>
+                <div className="chat-citations-label">Sources Used:</div>
+                <div className="chat-citations-list">
+                  {citations.inlineCitations.map((item) => (
+                    <button
+                      key={item.citationId}
+                      type="button"
+                      className="chat-citation-chip"
+                      onClick={() => onViewCitations(message.id, item.citationId)}
+                      title="Click to inspect this source in Citations"
+                    >
+                      <span className="citation-num">[{item.index}]</span>
+                      {item.kind === "table" ? (
+                        <>
+                          <Table2 size={12} />
+                          <span className="citation-chip-name">{item.table_name}</span>
+                          {item.columns.length > 0 && (
+                            <span className="citation-chip-cols">
+                              {formatColumnPreview(item.columns)}
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <GitBranch size={12} />
+                          <span className="citation-chip-name">
+                            {item.source_table}.{item.source_column} → {item.referenced_table}.
+                            {item.referenced_column}
+                          </span>
+                        </>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <div className="chat-citations-empty">
+                <Info size={13} />
+                <span>
+                  {data.answerable === false
+                    ? "No database sources were used — this question cannot be answered from the e-commerce schema."
+                    : "No verified database sources were executed for this response."}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {hasError && (
+          <div className="error-banner">
+            <AlertCircle size={15} />
+            <span>{errorText}</span>
+          </div>
+        )}
+
+        <div className="details-stack">
+          {data.generated_sql && (
+            <details className="detail-panel">
+              <summary>
+                <Terminal size={14} />
+                <span>Generated SQL</span>
+              </summary>
+              <div className="detail-body">
+                {data.sql_explanation && <p className="detail-note">{data.sql_explanation}</p>}
+                <pre className="sql-code">{data.generated_sql}</pre>
+              </div>
+            </details>
+          )}
+
+          {results && results.columns && results.columns.length > 0 && (
+            <details className="detail-panel" open>
+              <summary>
+                <Database size={14} />
+                <span>
+                  Query Results ({results.row_count} row{results.row_count === 1 ? "" : "s"})
+                </span>
+              </summary>
+              <div className="detail-body">
+                {results.truncated && (
+                  <p className="detail-note">Results capped at configured maximum row limit.</p>
+                )}
+                {results.rows.length === 0 ? (
+                  <p className="detail-note">No matching rows returned.</p>
+                ) : (
+                  <div className="table-scroll">
+                    <table className="results-table">
+                      <thead>
+                        <tr>
+                          {results.columns.map((col) => (
+                            <th key={col}>{col}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {results.rows.map((row, idx) => (
+                          <tr key={idx}>
+                            {results.columns.map((col) => (
+                              <td key={col}>
+                                {row[col] === null || row[col] === undefined ? "NULL" : String(row[col])}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </details>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

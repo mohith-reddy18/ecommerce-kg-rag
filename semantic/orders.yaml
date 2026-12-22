@@ -1,0 +1,111 @@
+table_name: orders
+table_description: The orders table records each purchase made by a customer, capturing the customer,
+  addresses, dates, status, and monetary totals.
+primary_keys:
+- order_id
+columns:
+- name: order_id
+  type: INTEGER
+  not_null: false
+  default_value: null
+  is_primary_key: true
+  description: order_id is an INTEGER primary key that uniquely identifies each order; it may be NULL
+    until assigned by the database.
+- name: customer_id
+  type: INTEGER
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: customer_id is an INTEGER foreign key referencing customers.customer_id, indicating which
+    customer placed the order; it cannot be NULL.
+- name: shipping_address_id
+  type: INTEGER
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: shipping_address_id is an INTEGER foreign key referencing addresses.address_id, specifying
+    the shipping address for the order; it cannot be NULL.
+- name: billing_address_id
+  type: INTEGER
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: billing_address_id is an INTEGER foreign key referencing addresses.address_id, specifying
+    the billing address for the order; it cannot be NULL.
+- name: order_date
+  type: TEXT
+  not_null: true
+  default_value: datetime('now')
+  is_primary_key: false
+  description: order_date is a TEXT field storing the date and time the order was placed, defaulting to
+    the current timestamp if not provided; it cannot be NULL.
+- name: status
+  type: TEXT
+  not_null: true
+  default_value: '''pending'''
+  is_primary_key: false
+  description: status is a TEXT field indicating the current state of the order (e.g., pending, shipped,
+    completed), defaulting to 'pending'; it cannot be NULL.
+- name: subtotal_amount
+  type: REAL
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: subtotal_amount is a REAL field representing the total cost of items before discounts and
+    shipping; it cannot be NULL.
+- name: discount_amount
+  type: REAL
+  not_null: true
+  default_value: '0'
+  is_primary_key: false
+  description: discount_amount is a REAL field indicating any discount applied to the order, defaulting
+    to 0; it cannot be NULL.
+- name: shipping_cost
+  type: REAL
+  not_null: true
+  default_value: '0'
+  is_primary_key: false
+  description: shipping_cost is a REAL field indicating the cost of shipping for the order, defaulting
+    to 0; it cannot be NULL.
+- name: total_amount
+  type: REAL
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: total_amount is a REAL field representing the final amount charged to the customer, calculated
+    as subtotal minus discount plus shipping; it cannot be NULL.
+foreign_keys:
+- column: billing_address_id
+  referenced_table: addresses
+  referenced_column: address_id
+  on_update: NO ACTION
+  on_delete: RESTRICT
+- column: shipping_address_id
+  referenced_table: addresses
+  referenced_column: address_id
+  on_update: NO ACTION
+  on_delete: RESTRICT
+- column: customer_id
+  referenced_table: customers
+  referenced_column: customer_id
+  on_update: NO ACTION
+  on_delete: RESTRICT
+relationships:
+- source_table: orders
+  source_column: billing_address_id
+  referenced_table: addresses
+  referenced_column: address_id
+  description: The orders table's billing_address_id column references addresses.address_id, linking each
+    order to its billing address.
+- source_table: orders
+  source_column: shipping_address_id
+  referenced_table: addresses
+  referenced_column: address_id
+  description: The orders table's shipping_address_id column references addresses.address_id, linking
+    each order to its shipping address.
+- source_table: orders
+  source_column: customer_id
+  referenced_table: customers
+  referenced_column: customer_id
+  description: The orders table's customer_id column references customers.customer_id, linking each order
+    to the customer who placed it.

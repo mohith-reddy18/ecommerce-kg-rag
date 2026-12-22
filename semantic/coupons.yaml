@@ -1,0 +1,64 @@
+table_name: coupons
+table_description: The coupons table stores promotional discount codes that customers can apply to orders.
+  Each record defines a unique coupon with its code, description, discount details, validity period, and
+  activation status.
+primary_keys:
+- coupon_id
+columns:
+- name: coupon_id
+  type: INTEGER
+  not_null: false
+  default_value: null
+  is_primary_key: true
+  description: INTEGER primary key that uniquely identifies each coupon record.
+- name: code
+  type: TEXT
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: TEXT, not null, the unique coupon code string used by customers.
+- name: description
+  type: TEXT
+  not_null: false
+  default_value: null
+  is_primary_key: false
+  description: TEXT, optional explanatory text describing the coupon.
+- name: discount_type
+  type: TEXT
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: TEXT, not null, indicates whether the discount is a percentage or a fixed amount.
+- name: discount_value
+  type: REAL
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: REAL, not null, numeric value of the discount based on the discount_type.
+- name: min_order_amount
+  type: REAL
+  not_null: true
+  default_value: '0'
+  is_primary_key: false
+  description: REAL, not null, default 0, minimum order total required to use the coupon.
+- name: valid_from
+  type: TEXT
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: TEXT, not null, start date/time when the coupon becomes valid.
+- name: valid_until
+  type: TEXT
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: TEXT, not null, end date/time when the coupon expires.
+- name: is_active
+  type: INTEGER
+  not_null: true
+  default_value: '1'
+  is_primary_key: false
+  description: INTEGER, not null, default 1, flag indicating whether the coupon is currently active (1)
+    or inactive (0).
+foreign_keys: []
+relationships: []

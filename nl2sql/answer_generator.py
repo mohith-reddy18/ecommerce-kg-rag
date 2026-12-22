@@ -1,0 +1,101 @@
+"""LangChain + Groq grounded natural-language answer generation from PostgreSQL results."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from typing import Any
+
+from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
+from pydantic import BaseModel, Field, field_validator
+
+from nl2sql.langchain_groq import LangChainGroqRunner, history_to_langchain_messages
+from semantic_gen.groq_client import GroqSemanticClient
+
+ANSWER_SYSTEM_PROMPT = (
+    "You are a helpful e-commerce data analyst. Answer the user's question clearly and concisely "
+    "using ONLY the actual PostgreSQL query results provided below.\n\n"
+    "Rules:\n"
+    '1. Return ONLY a JSON object with a single key "answer" containing a plain-English answer.\n'
+    "2. Base every number, name, status, and fact strictly on the provided query result rows.\n"
+    "3. If 0 rows were returned, state clearly that no matching records were found.\n"
+    "4. Never invent rows or contradict the query results."
+)
+
+ANSWER_PROMPT_TEMPLATE = ChatPromptTemplate.from_messages(
+    [
+        ("system", ANSWER_SYSTEM_PROMPT),
+        MessagesPlaceholder(variable_name="history", optional=True),
+        (
+            "human",
+            "Summarize these verified PostgreSQL results into an accurate answer:\n{payload_json}",
+        ),
+    ]
+)
+
+
+class AnswerOutputSchema(BaseModel):
+    """Pydantic schema for grounded answer output."""
+
+    answer: str = Field(..., min_length=1)
+
+    @field_validator("answer")
+    @classmethod
+    def _clean_answer(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Answer must be non-empty.")
+        return cleaned
+
+
+@dataclass(frozen=True)
+class AnswerGenerationResult:
+    """Final natural-language response grounded in actual database output."""
+
+    answer: str
+
+
+class GroqAnswerGenerator:
+    """Generates natural-language answers grounded strictly in executed PostgreSQL results."""
+
+    def __init__(
+        self,
+        groq_client: GroqSemanticClient | None = None,
+        chat_model: Any | None = None,
+    ) -> None:
+        self._client = groq_client
+        self._runner = LangChainGroqRunner(groq_client=groq_client, chat_model=chat_model)
+
+    def generate_answer(
+        self,
+        question: str,
+        sql: str,
+        sql_explanation: str,
+        columns: list[str],
+        rows: list[dict[str, Any]],
+        row_count: int,
+        truncated: bool = False,
+        conversation_history: list[dict[str, str]] | None = None,
+    ) -> AnswerGenerationResult:
+        """Synthesize a grounded answer from PostgreSQL query rows."""
+        payload = {
+            "question": question,
+            "sql": sql,
+            "sql_explanation": sql_explanation,
+            "columns": columns,
+            "row_count": row_count,
+            "truncated_to_max_rows": truncated,
+            "rows_preview": rows[:50],
+        }
+        history_msgs = history_to_langchain_messages(conversation_history, max_messages=4)
+        structured = self._runner.invoke_structured(
+            prompt=ANSWER_PROMPT_TEMPLATE,
+            prompt_inputs={
+                "history": history_msgs,
+                "payload_json": json.dumps(payload, indent=2, default=str),
+            },
+            schema=AnswerOutputSchema,
+            temperature=0.1,
+            context_label="answer generation",
+        )
+        return AnswerGenerationResult(answer=structured.answer)

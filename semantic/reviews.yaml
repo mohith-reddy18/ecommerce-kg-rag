@@ -1,0 +1,82 @@
+table_name: reviews
+table_description: The reviews table stores customer feedback on products, including rating, title, comment,
+  verification status, and timestamps.
+primary_keys:
+- review_id
+columns:
+- name: review_id
+  type: INTEGER
+  not_null: false
+  default_value: null
+  is_primary_key: true
+  description: INTEGER primary key, unique identifier for each review, nullable but typically auto-incremented
+    by SQLite.
+- name: product_id
+  type: INTEGER
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: INTEGER foreign key referencing products.product_id, required, links review to the product
+    being reviewed.
+- name: customer_id
+  type: INTEGER
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: INTEGER foreign key referencing customers.customer_id, required, links review to the customer
+    who wrote it.
+- name: rating
+  type: INTEGER
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: INTEGER required, represents the star rating given by the customer.
+- name: title
+  type: TEXT
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: TEXT required, short headline of the review.
+- name: comment
+  type: TEXT
+  not_null: false
+  default_value: null
+  is_primary_key: false
+  description: TEXT optional, detailed review text.
+- name: is_verified_purchase
+  type: INTEGER
+  not_null: true
+  default_value: '0'
+  is_primary_key: false
+  description: INTEGER required, defaults to 0, indicates whether the review comes from a verified purchase
+    (1) or not (0).
+- name: created_at
+  type: TEXT
+  not_null: true
+  default_value: datetime('now')
+  is_primary_key: false
+  description: TEXT required, defaults to datetime('now'), records when the review was created.
+foreign_keys:
+- column: customer_id
+  referenced_table: customers
+  referenced_column: customer_id
+  on_update: NO ACTION
+  on_delete: CASCADE
+- column: product_id
+  referenced_table: products
+  referenced_column: product_id
+  on_update: NO ACTION
+  on_delete: CASCADE
+relationships:
+- source_table: reviews
+  source_column: customer_id
+  referenced_table: customers
+  referenced_column: customer_id
+  description: The reviews table's customer_id column references the customers table's customer_id column,
+    linking each review to its author.
+- source_table: reviews
+  source_column: product_id
+  referenced_table: products
+  referenced_column: product_id
+  description: The reviews table's product_id column references the products table's product_id column,
+    linking each review to the product being reviewed.

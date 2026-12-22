@@ -1,0 +1,1284 @@
+{
+  "database_path": "postgresql://localhost:5000/ecommerce_rag?schema=public",
+  "database_backend": "postgresql",
+  "table_count": 15,
+  "tables": {
+    "addresses": {
+      "primary_keys": [
+        "address_id"
+      ],
+      "columns": [
+        {
+          "cid": 0,
+          "name": "address_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": true,
+          "primary_key_position": 1
+        },
+        {
+          "cid": 1,
+          "name": "customer_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 2,
+          "name": "address_type",
+          "type": "TEXT",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 3,
+          "name": "street_line1",
+          "type": "TEXT",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 4,
+          "name": "street_line2",
+          "type": "TEXT",
+          "not_null": false,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 5,
+          "name": "city",
+          "type": "TEXT",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 6,
+          "name": "state",
+          "type": "TEXT",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 7,
+          "name": "postal_code",
+          "type": "TEXT",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 8,
+          "name": "country",
+          "type": "TEXT",
+          "not_null": true,
+          "default_value": "'USA'::text",
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 9,
+          "name": "is_default",
+          "type": "SMALLINT",
+          "not_null": true,
+          "default_value": "0",
+          "is_primary_key": false,
+          "primary_key_position": null
+        }
+      ],
+      "foreign_keys": [
+        {
+          "id": 0,
+          "seq": 0,
+          "column": "customer_id",
+          "referenced_table": "customers",
+          "referenced_column": "customer_id",
+          "on_update": "NO ACTION",
+          "on_delete": "CASCADE",
+          "match": "NONE"
+        }
+      ]
+    },
+    "cart_items": {
+      "primary_keys": [
+        "cart_item_id"
+      ],
+      "columns": [
+        {
+          "cid": 0,
+          "name": "cart_item_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": true,
+          "primary_key_position": 1
+        },
+        {
+          "cid": 1,
+          "name": "cart_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 2,
+          "name": "product_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 3,
+          "name": "quantity",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 4,
+          "name": "added_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "not_null": true,
+          "default_value": "CURRENT_TIMESTAMP",
+          "is_primary_key": false,
+          "primary_key_position": null
+        }
+      ],
+      "foreign_keys": [
+        {
+          "id": 0,
+          "seq": 0,
+          "column": "cart_id",
+          "referenced_table": "carts",
+          "referenced_column": "cart_id",
+          "on_update": "NO ACTION",
+          "on_delete": "CASCADE",
+          "match": "NONE"
+        },
+        {
+          "id": 1,
+          "seq": 0,
+          "column": "product_id",
+          "referenced_table": "products",
+          "referenced_column": "product_id",
+          "on_update": "NO ACTION",
+          "on_delete": "CASCADE",
+          "match": "NONE"
+        }
+      ]
+    },
+    "carts": {
+      "primary_keys": [
+        "cart_id"
+      ],
+      "columns": [
+        {
+          "cid": 0,
+          "name": "cart_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": true,
+          "primary_key_position": 1
+        },
+        {
+          "cid": 1,
+          "name": "customer_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 2,
+          "name": "status",
+          "type": "TEXT",
+          "not_null": true,
+          "default_value": "'active'::text",
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 3,
+          "name": "updated_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "not_null": true,
+          "default_value": "CURRENT_TIMESTAMP",
+          "is_primary_key": false,
+          "primary_key_position": null
+        }
+      ],
+      "foreign_keys": [
+        {
+          "id": 0,
+          "seq": 0,
+          "column": "customer_id",
+          "referenced_table": "customers",
+          "referenced_column": "customer_id",
+          "on_update": "NO ACTION",
+          "on_delete": "CASCADE",
+          "match": "NONE"
+        }
+      ]
+    },
+    "categories": {
+      "primary_keys": [
+        "category_id"
+      ],
+      "columns": [
+        {
+          "cid": 0,
+          "name": "category_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": true,
+          "primary_key_position": 1
+        },
+        {
+          "cid": 1,
+          "name": "name",
+          "type": "TEXT",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 2,
+          "name": "description",
+          "type": "TEXT",
+          "not_null": false,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 3,
+          "name": "parent_category_id",
+          "type": "INTEGER",
+          "not_null": false,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        }
+      ],
+      "foreign_keys": [
+        {
+          "id": 0,
+          "seq": 0,
+          "column": "parent_category_id",
+          "referenced_table": "categories",
+          "referenced_column": "category_id",
+          "on_update": "NO ACTION",
+          "on_delete": "SET NULL",
+          "match": "NONE"
+        }
+      ]
+    },
+    "coupons": {
+      "primary_keys": [
+        "coupon_id"
+      ],
+      "columns": [
+        {
+          "cid": 0,
+          "name": "coupon_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": true,
+          "primary_key_position": 1
+        },
+        {
+          "cid": 1,
+          "name": "code",
+          "type": "TEXT",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 2,
+          "name": "description",
+          "type": "TEXT",
+          "not_null": false,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 3,
+          "name": "discount_type",
+          "type": "TEXT",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 4,
+          "name": "discount_value",
+          "type": "NUMERIC",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 5,
+          "name": "min_order_amount",
+          "type": "NUMERIC",
+          "not_null": true,
+          "default_value": "0",
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 6,
+          "name": "valid_from",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 7,
+          "name": "valid_until",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 8,
+          "name": "is_active",
+          "type": "SMALLINT",
+          "not_null": true,
+          "default_value": "1",
+          "is_primary_key": false,
+          "primary_key_position": null
+        }
+      ],
+      "foreign_keys": []
+    },
+    "customers": {
+      "primary_keys": [
+        "customer_id"
+      ],
+      "columns": [
+        {
+          "cid": 0,
+          "name": "customer_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": true,
+          "primary_key_position": 1
+        },
+        {
+          "cid": 1,
+          "name": "first_name",
+          "type": "TEXT",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 2,
+          "name": "last_name",
+          "type": "TEXT",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 3,
+          "name": "email",
+          "type": "TEXT",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 4,
+          "name": "phone",
+          "type": "TEXT",
+          "not_null": false,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 5,
+          "name": "account_status",
+          "type": "TEXT",
+          "not_null": true,
+          "default_value": "'active'::text",
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 6,
+          "name": "created_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "not_null": true,
+          "default_value": "CURRENT_TIMESTAMP",
+          "is_primary_key": false,
+          "primary_key_position": null
+        }
+      ],
+      "foreign_keys": []
+    },
+    "inventory": {
+      "primary_keys": [
+        "inventory_id"
+      ],
+      "columns": [
+        {
+          "cid": 0,
+          "name": "inventory_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": true,
+          "primary_key_position": 1
+        },
+        {
+          "cid": 1,
+          "name": "product_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 2,
+          "name": "warehouse_location",
+          "type": "TEXT",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 3,
+          "name": "quantity_on_hand",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": "0",
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 4,
+          "name": "reserved_quantity",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": "0",
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 5,
+          "name": "reorder_level",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": "10",
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 6,
+          "name": "last_restocked_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "not_null": false,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        }
+      ],
+      "foreign_keys": [
+        {
+          "id": 0,
+          "seq": 0,
+          "column": "product_id",
+          "referenced_table": "products",
+          "referenced_column": "product_id",
+          "on_update": "NO ACTION",
+          "on_delete": "CASCADE",
+          "match": "NONE"
+        }
+      ]
+    },
+    "order_coupons": {
+      "primary_keys": [
+        "order_coupon_id"
+      ],
+      "columns": [
+        {
+          "cid": 0,
+          "name": "order_coupon_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": true,
+          "primary_key_position": 1
+        },
+        {
+          "cid": 1,
+          "name": "order_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 2,
+          "name": "coupon_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 3,
+          "name": "discount_applied",
+          "type": "NUMERIC",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        }
+      ],
+      "foreign_keys": [
+        {
+          "id": 0,
+          "seq": 0,
+          "column": "coupon_id",
+          "referenced_table": "coupons",
+          "referenced_column": "coupon_id",
+          "on_update": "NO ACTION",
+          "on_delete": "RESTRICT",
+          "match": "NONE"
+        },
+        {
+          "id": 1,
+          "seq": 0,
+          "column": "order_id",
+          "referenced_table": "orders",
+          "referenced_column": "order_id",
+          "on_update": "NO ACTION",
+          "on_delete": "CASCADE",
+          "match": "NONE"
+        }
+      ]
+    },
+    "order_items": {
+      "primary_keys": [
+        "order_item_id"
+      ],
+      "columns": [
+        {
+          "cid": 0,
+          "name": "order_item_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": true,
+          "primary_key_position": 1
+        },
+        {
+          "cid": 1,
+          "name": "order_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 2,
+          "name": "product_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 3,
+          "name": "quantity",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 4,
+          "name": "unit_price",
+          "type": "NUMERIC",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 5,
+          "name": "line_total",
+          "type": "NUMERIC",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        }
+      ],
+      "foreign_keys": [
+        {
+          "id": 0,
+          "seq": 0,
+          "column": "order_id",
+          "referenced_table": "orders",
+          "referenced_column": "order_id",
+          "on_update": "NO ACTION",
+          "on_delete": "CASCADE",
+          "match": "NONE"
+        },
+        {
+          "id": 1,
+          "seq": 0,
+          "column": "product_id",
+          "referenced_table": "products",
+          "referenced_column": "product_id",
+          "on_update": "NO ACTION",
+          "on_delete": "RESTRICT",
+          "match": "NONE"
+        }
+      ]
+    },
+    "orders": {
+      "primary_keys": [
+        "order_id"
+      ],
+      "columns": [
+        {
+          "cid": 0,
+          "name": "order_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": true,
+          "primary_key_position": 1
+        },
+        {
+          "cid": 1,
+          "name": "customer_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 2,
+          "name": "shipping_address_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 3,
+          "name": "billing_address_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 4,
+          "name": "order_date",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "not_null": true,
+          "default_value": "CURRENT_TIMESTAMP",
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 5,
+          "name": "status",
+          "type": "TEXT",
+          "not_null": true,
+          "default_value": "'pending'::text",
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 6,
+          "name": "subtotal_amount",
+          "type": "NUMERIC",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 7,
+          "name": "discount_amount",
+          "type": "NUMERIC",
+          "not_null": true,
+          "default_value": "0",
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 8,
+          "name": "shipping_cost",
+          "type": "NUMERIC",
+          "not_null": true,
+          "default_value": "0",
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 9,
+          "name": "total_amount",
+          "type": "NUMERIC",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        }
+      ],
+      "foreign_keys": [
+        {
+          "id": 0,
+          "seq": 0,
+          "column": "billing_address_id",
+          "referenced_table": "addresses",
+          "referenced_column": "address_id",
+          "on_update": "NO ACTION",
+          "on_delete": "RESTRICT",
+          "match": "NONE"
+        },
+        {
+          "id": 1,
+          "seq": 0,
+          "column": "customer_id",
+          "referenced_table": "customers",
+          "referenced_column": "customer_id",
+          "on_update": "NO ACTION",
+          "on_delete": "RESTRICT",
+          "match": "NONE"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "column": "shipping_address_id",
+          "referenced_table": "addresses",
+          "referenced_column": "address_id",
+          "on_update": "NO ACTION",
+          "on_delete": "RESTRICT",
+          "match": "NONE"
+        }
+      ]
+    },
+    "payments": {
+      "primary_keys": [
+        "payment_id"
+      ],
+      "columns": [
+        {
+          "cid": 0,
+          "name": "payment_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": true,
+          "primary_key_position": 1
+        },
+        {
+          "cid": 1,
+          "name": "order_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 2,
+          "name": "payment_method",
+          "type": "TEXT",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 3,
+          "name": "payment_status",
+          "type": "TEXT",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 4,
+          "name": "amount",
+          "type": "NUMERIC",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 5,
+          "name": "transaction_reference",
+          "type": "TEXT",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 6,
+          "name": "paid_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "not_null": false,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        }
+      ],
+      "foreign_keys": [
+        {
+          "id": 0,
+          "seq": 0,
+          "column": "order_id",
+          "referenced_table": "orders",
+          "referenced_column": "order_id",
+          "on_update": "NO ACTION",
+          "on_delete": "CASCADE",
+          "match": "NONE"
+        }
+      ]
+    },
+    "products": {
+      "primary_keys": [
+        "product_id"
+      ],
+      "columns": [
+        {
+          "cid": 0,
+          "name": "product_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": true,
+          "primary_key_position": 1
+        },
+        {
+          "cid": 1,
+          "name": "sku",
+          "type": "TEXT",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 2,
+          "name": "name",
+          "type": "TEXT",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 3,
+          "name": "description",
+          "type": "TEXT",
+          "not_null": false,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 4,
+          "name": "category_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 5,
+          "name": "supplier_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 6,
+          "name": "price",
+          "type": "NUMERIC",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 7,
+          "name": "is_active",
+          "type": "SMALLINT",
+          "not_null": true,
+          "default_value": "1",
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 8,
+          "name": "created_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "not_null": true,
+          "default_value": "CURRENT_TIMESTAMP",
+          "is_primary_key": false,
+          "primary_key_position": null
+        }
+      ],
+      "foreign_keys": [
+        {
+          "id": 0,
+          "seq": 0,
+          "column": "category_id",
+          "referenced_table": "categories",
+          "referenced_column": "category_id",
+          "on_update": "NO ACTION",
+          "on_delete": "RESTRICT",
+          "match": "NONE"
+        },
+        {
+          "id": 1,
+          "seq": 0,
+          "column": "supplier_id",
+          "referenced_table": "suppliers",
+          "referenced_column": "supplier_id",
+          "on_update": "NO ACTION",
+          "on_delete": "RESTRICT",
+          "match": "NONE"
+        }
+      ]
+    },
+    "reviews": {
+      "primary_keys": [
+        "review_id"
+      ],
+      "columns": [
+        {
+          "cid": 0,
+          "name": "review_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": true,
+          "primary_key_position": 1
+        },
+        {
+          "cid": 1,
+          "name": "product_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 2,
+          "name": "customer_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 3,
+          "name": "rating",
+          "type": "SMALLINT",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 4,
+          "name": "title",
+          "type": "TEXT",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 5,
+          "name": "comment",
+          "type": "TEXT",
+          "not_null": false,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 6,
+          "name": "is_verified_purchase",
+          "type": "SMALLINT",
+          "not_null": true,
+          "default_value": "0",
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 7,
+          "name": "created_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "not_null": true,
+          "default_value": "CURRENT_TIMESTAMP",
+          "is_primary_key": false,
+          "primary_key_position": null
+        }
+      ],
+      "foreign_keys": [
+        {
+          "id": 0,
+          "seq": 0,
+          "column": "customer_id",
+          "referenced_table": "customers",
+          "referenced_column": "customer_id",
+          "on_update": "NO ACTION",
+          "on_delete": "CASCADE",
+          "match": "NONE"
+        },
+        {
+          "id": 1,
+          "seq": 0,
+          "column": "product_id",
+          "referenced_table": "products",
+          "referenced_column": "product_id",
+          "on_update": "NO ACTION",
+          "on_delete": "CASCADE",
+          "match": "NONE"
+        }
+      ]
+    },
+    "shipments": {
+      "primary_keys": [
+        "shipment_id"
+      ],
+      "columns": [
+        {
+          "cid": 0,
+          "name": "shipment_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": true,
+          "primary_key_position": 1
+        },
+        {
+          "cid": 1,
+          "name": "order_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 2,
+          "name": "shipping_address_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 3,
+          "name": "carrier",
+          "type": "TEXT",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 4,
+          "name": "tracking_number",
+          "type": "TEXT",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 5,
+          "name": "shipment_status",
+          "type": "TEXT",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 6,
+          "name": "shipped_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "not_null": false,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 7,
+          "name": "delivered_at",
+          "type": "TIMESTAMP WITH TIME ZONE",
+          "not_null": false,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        }
+      ],
+      "foreign_keys": [
+        {
+          "id": 0,
+          "seq": 0,
+          "column": "order_id",
+          "referenced_table": "orders",
+          "referenced_column": "order_id",
+          "on_update": "NO ACTION",
+          "on_delete": "CASCADE",
+          "match": "NONE"
+        },
+        {
+          "id": 1,
+          "seq": 0,
+          "column": "shipping_address_id",
+          "referenced_table": "addresses",
+          "referenced_column": "address_id",
+          "on_update": "NO ACTION",
+          "on_delete": "RESTRICT",
+          "match": "NONE"
+        }
+      ]
+    },
+    "suppliers": {
+      "primary_keys": [
+        "supplier_id"
+      ],
+      "columns": [
+        {
+          "cid": 0,
+          "name": "supplier_id",
+          "type": "INTEGER",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": true,
+          "primary_key_position": 1
+        },
+        {
+          "cid": 1,
+          "name": "company_name",
+          "type": "TEXT",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 2,
+          "name": "contact_name",
+          "type": "TEXT",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 3,
+          "name": "contact_email",
+          "type": "TEXT",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 4,
+          "name": "phone",
+          "type": "TEXT",
+          "not_null": false,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 5,
+          "name": "country",
+          "type": "TEXT",
+          "not_null": true,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        },
+        {
+          "cid": 6,
+          "name": "rating",
+          "type": "NUMERIC",
+          "not_null": false,
+          "default_value": null,
+          "is_primary_key": false,
+          "primary_key_position": null
+        }
+      ],
+      "foreign_keys": []
+    }
+  }
+}

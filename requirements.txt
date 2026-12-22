@@ -1,0 +1,16 @@
+groq
+python-dotenv
+PyYAML
+networkx
+sentence-transformers
+neo4j
+fastapi
+uvicorn
+sqlparse
+psycopg[binary]
+psycopg_pool
+langchain-core
+langchain-groq
+langgraph
+langgraph-checkpoint-postgres
+pytest

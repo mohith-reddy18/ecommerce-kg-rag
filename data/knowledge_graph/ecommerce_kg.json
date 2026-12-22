@@ -1,0 +1,2474 @@
+{
+  "directed": true,
+  "multigraph": true,
+  "graph": {},
+  "nodes": [
+    {
+      "node_type": "table",
+      "table_name": "addresses",
+      "description": "The addresses table stores physical address records for customers, including billing and shipping locations, and indicates which address is the default for each customer.",
+      "primary_keys": "address_id",
+      "id": "table:addresses"
+    },
+    {
+      "node_type": "column",
+      "column_name": "address_id",
+      "parent_table": "addresses",
+      "data_type": "INTEGER",
+      "description": "INTEGER primary key, unique identifier for each address record.",
+      "is_primary_key": true,
+      "is_foreign_key": false,
+      "not_null": false,
+      "default_value": "",
+      "id": "column:addresses.address_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "customer_id",
+      "parent_table": "addresses",
+      "data_type": "INTEGER",
+      "description": "INTEGER foreign key referencing customers.customer_id, identifies the customer to whom the address belongs; cannot be null.",
+      "is_primary_key": false,
+      "is_foreign_key": true,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:addresses.customer_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "address_type",
+      "parent_table": "addresses",
+      "data_type": "TEXT",
+      "description": "TEXT not null, indicates the type of address (e.g., 'billing', 'shipping').",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:addresses.address_type"
+    },
+    {
+      "node_type": "column",
+      "column_name": "street_line1",
+      "parent_table": "addresses",
+      "data_type": "TEXT",
+      "description": "TEXT not null, first line of the street address.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:addresses.street_line1"
+    },
+    {
+      "node_type": "column",
+      "column_name": "street_line2",
+      "parent_table": "addresses",
+      "data_type": "TEXT",
+      "description": "TEXT optional, second line of the street address.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": false,
+      "default_value": "",
+      "id": "column:addresses.street_line2"
+    },
+    {
+      "node_type": "column",
+      "column_name": "city",
+      "parent_table": "addresses",
+      "data_type": "TEXT",
+      "description": "TEXT not null, city component of the address.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:addresses.city"
+    },
+    {
+      "node_type": "column",
+      "column_name": "state",
+      "parent_table": "addresses",
+      "data_type": "TEXT",
+      "description": "TEXT not null, state or province component of the address.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:addresses.state"
+    },
+    {
+      "node_type": "column",
+      "column_name": "postal_code",
+      "parent_table": "addresses",
+      "data_type": "TEXT",
+      "description": "TEXT not null, postal or ZIP code component of the address.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:addresses.postal_code"
+    },
+    {
+      "node_type": "column",
+      "column_name": "country",
+      "parent_table": "addresses",
+      "data_type": "TEXT",
+      "description": "TEXT not null, default value 'USA', country component of the address.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "'USA'",
+      "id": "column:addresses.country"
+    },
+    {
+      "node_type": "column",
+      "column_name": "is_default",
+      "parent_table": "addresses",
+      "data_type": "INTEGER",
+      "description": "INTEGER not null, default 0, flag indicating whether this address is the customer's default address (1 for true, 0 for false).",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "0",
+      "id": "column:addresses.is_default"
+    },
+    {
+      "node_type": "table",
+      "table_name": "cart_items",
+      "description": "The cart_items table records individual products added to a customer's shopping cart, including quantity and timestamp.",
+      "primary_keys": "cart_item_id",
+      "id": "table:cart_items"
+    },
+    {
+      "node_type": "column",
+      "column_name": "cart_item_id",
+      "parent_table": "cart_items",
+      "data_type": "INTEGER",
+      "description": "Unique identifier for the cart item record; serves as the primary key and may be NULL until assigned.",
+      "is_primary_key": true,
+      "is_foreign_key": false,
+      "not_null": false,
+      "default_value": "",
+      "id": "column:cart_items.cart_item_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "cart_id",
+      "parent_table": "cart_items",
+      "data_type": "INTEGER",
+      "description": "Identifier linking the item to its parent cart; must reference an existing cart and cannot be NULL.",
+      "is_primary_key": false,
+      "is_foreign_key": true,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:cart_items.cart_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "product_id",
+      "parent_table": "cart_items",
+      "data_type": "INTEGER",
+      "description": "Identifier of the product added to the cart; must reference an existing product and cannot be NULL.",
+      "is_primary_key": false,
+      "is_foreign_key": true,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:cart_items.product_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "quantity",
+      "parent_table": "cart_items",
+      "data_type": "INTEGER",
+      "description": "Number of units of the product in this cart item; cannot be NULL.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:cart_items.quantity"
+    },
+    {
+      "node_type": "column",
+      "column_name": "added_at",
+      "parent_table": "cart_items",
+      "data_type": "TEXT",
+      "description": "Timestamp when the product was added to the cart, defaulting to the current time; cannot be NULL.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "datetime('now')",
+      "id": "column:cart_items.added_at"
+    },
+    {
+      "node_type": "table",
+      "table_name": "carts",
+      "description": "The carts table stores shopping cart records for customers, tracking the cart's status and last update time.",
+      "primary_keys": "cart_id",
+      "id": "table:carts"
+    },
+    {
+      "node_type": "column",
+      "column_name": "cart_id",
+      "parent_table": "carts",
+      "data_type": "INTEGER",
+      "description": "Primary key integer identifying each cart.",
+      "is_primary_key": true,
+      "is_foreign_key": false,
+      "not_null": false,
+      "default_value": "",
+      "id": "column:carts.cart_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "customer_id",
+      "parent_table": "carts",
+      "data_type": "INTEGER",
+      "description": "Foreign key integer referencing customers.customer_id; must be present for each cart.",
+      "is_primary_key": false,
+      "is_foreign_key": true,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:carts.customer_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "status",
+      "parent_table": "carts",
+      "data_type": "TEXT",
+      "description": "Text field indicating cart status, defaults to 'active' when a new cart is created.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "'active'",
+      "id": "column:carts.status"
+    },
+    {
+      "node_type": "column",
+      "column_name": "updated_at",
+      "parent_table": "carts",
+      "data_type": "TEXT",
+      "description": "Text timestamp of the last cart update, defaults to the current datetime upon insertion.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "datetime('now')",
+      "id": "column:carts.updated_at"
+    },
+    {
+      "node_type": "table",
+      "table_name": "categories",
+      "description": "The categories table stores product categories, including hierarchical relationships via parent_category_id.",
+      "primary_keys": "category_id",
+      "id": "table:categories"
+    },
+    {
+      "node_type": "column",
+      "column_name": "category_id",
+      "parent_table": "categories",
+      "data_type": "INTEGER",
+      "description": "Primary key, unique identifier for each category.",
+      "is_primary_key": true,
+      "is_foreign_key": false,
+      "not_null": false,
+      "default_value": "",
+      "id": "column:categories.category_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "name",
+      "parent_table": "categories",
+      "data_type": "TEXT",
+      "description": "Non-null text field containing the category's name.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:categories.name"
+    },
+    {
+      "node_type": "column",
+      "column_name": "description",
+      "parent_table": "categories",
+      "data_type": "TEXT",
+      "description": "Optional text field providing details about the category.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": false,
+      "default_value": "",
+      "id": "column:categories.description"
+    },
+    {
+      "node_type": "column",
+      "column_name": "parent_category_id",
+      "parent_table": "categories",
+      "data_type": "INTEGER",
+      "description": "Optional foreign key referencing categories.category_id to establish a parent-child hierarchy; can be NULL.",
+      "is_primary_key": false,
+      "is_foreign_key": true,
+      "not_null": false,
+      "default_value": "",
+      "id": "column:categories.parent_category_id"
+    },
+    {
+      "node_type": "table",
+      "table_name": "coupons",
+      "description": "The coupons table stores promotional discount codes that customers can apply to orders. Each record defines a unique coupon with its code, description, discount details, validity period, and activation status.",
+      "primary_keys": "coupon_id",
+      "id": "table:coupons"
+    },
+    {
+      "node_type": "column",
+      "column_name": "coupon_id",
+      "parent_table": "coupons",
+      "data_type": "INTEGER",
+      "description": "INTEGER primary key that uniquely identifies each coupon record.",
+      "is_primary_key": true,
+      "is_foreign_key": false,
+      "not_null": false,
+      "default_value": "",
+      "id": "column:coupons.coupon_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "code",
+      "parent_table": "coupons",
+      "data_type": "TEXT",
+      "description": "TEXT, not null, the unique coupon code string used by customers.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:coupons.code"
+    },
+    {
+      "node_type": "column",
+      "column_name": "description",
+      "parent_table": "coupons",
+      "data_type": "TEXT",
+      "description": "TEXT, optional explanatory text describing the coupon.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": false,
+      "default_value": "",
+      "id": "column:coupons.description"
+    },
+    {
+      "node_type": "column",
+      "column_name": "discount_type",
+      "parent_table": "coupons",
+      "data_type": "TEXT",
+      "description": "TEXT, not null, indicates whether the discount is a percentage or a fixed amount.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:coupons.discount_type"
+    },
+    {
+      "node_type": "column",
+      "column_name": "discount_value",
+      "parent_table": "coupons",
+      "data_type": "REAL",
+      "description": "REAL, not null, numeric value of the discount based on the discount_type.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:coupons.discount_value"
+    },
+    {
+      "node_type": "column",
+      "column_name": "min_order_amount",
+      "parent_table": "coupons",
+      "data_type": "REAL",
+      "description": "REAL, not null, default 0, minimum order total required to use the coupon.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "0",
+      "id": "column:coupons.min_order_amount"
+    },
+    {
+      "node_type": "column",
+      "column_name": "valid_from",
+      "parent_table": "coupons",
+      "data_type": "TEXT",
+      "description": "TEXT, not null, start date/time when the coupon becomes valid.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:coupons.valid_from"
+    },
+    {
+      "node_type": "column",
+      "column_name": "valid_until",
+      "parent_table": "coupons",
+      "data_type": "TEXT",
+      "description": "TEXT, not null, end date/time when the coupon expires.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:coupons.valid_until"
+    },
+    {
+      "node_type": "column",
+      "column_name": "is_active",
+      "parent_table": "coupons",
+      "data_type": "INTEGER",
+      "description": "INTEGER, not null, default 1, flag indicating whether the coupon is currently active (1) or inactive (0).",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "1",
+      "id": "column:coupons.is_active"
+    },
+    {
+      "node_type": "table",
+      "table_name": "customers",
+      "description": "The customers table stores personal and contact information for each customer registered in the e-commerce platform, including their status and account creation timestamp.",
+      "primary_keys": "customer_id",
+      "id": "table:customers"
+    },
+    {
+      "node_type": "column",
+      "column_name": "customer_id",
+      "parent_table": "customers",
+      "data_type": "INTEGER",
+      "description": "Unique identifier for each customer, stored as an INTEGER and serving as the table's primary key.",
+      "is_primary_key": true,
+      "is_foreign_key": false,
+      "not_null": false,
+      "default_value": "",
+      "id": "column:customers.customer_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "first_name",
+      "parent_table": "customers",
+      "data_type": "TEXT",
+      "description": "Customer's first name, stored as TEXT and required.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:customers.first_name"
+    },
+    {
+      "node_type": "column",
+      "column_name": "last_name",
+      "parent_table": "customers",
+      "data_type": "TEXT",
+      "description": "Customer's last name, stored as TEXT and required.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:customers.last_name"
+    },
+    {
+      "node_type": "column",
+      "column_name": "email",
+      "parent_table": "customers",
+      "data_type": "TEXT",
+      "description": "Customer's email address, stored as TEXT and required.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:customers.email"
+    },
+    {
+      "node_type": "column",
+      "column_name": "phone",
+      "parent_table": "customers",
+      "data_type": "TEXT",
+      "description": "Customer's phone number, stored as TEXT and may be null.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": false,
+      "default_value": "",
+      "id": "column:customers.phone"
+    },
+    {
+      "node_type": "column",
+      "column_name": "account_status",
+      "parent_table": "customers",
+      "data_type": "TEXT",
+      "description": "Current status of the customer's account, stored as TEXT, defaults to 'active' if not specified.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "'active'",
+      "id": "column:customers.account_status"
+    },
+    {
+      "node_type": "column",
+      "column_name": "created_at",
+      "parent_table": "customers",
+      "data_type": "TEXT",
+      "description": "Timestamp of when the customer record was created, stored as TEXT and defaults to the current datetime.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "datetime('now')",
+      "id": "column:customers.created_at"
+    },
+    {
+      "node_type": "table",
+      "table_name": "inventory",
+      "description": "The inventory table tracks stock levels for each product at specific warehouse locations, recording quantities, reservations, reorder thresholds, and restock timestamps.",
+      "primary_keys": "inventory_id",
+      "id": "table:inventory"
+    },
+    {
+      "node_type": "column",
+      "column_name": "inventory_id",
+      "parent_table": "inventory",
+      "data_type": "INTEGER",
+      "description": "Unique identifier for the inventory record, stored as an INTEGER and may be NULL until assigned.",
+      "is_primary_key": true,
+      "is_foreign_key": false,
+      "not_null": false,
+      "default_value": "",
+      "id": "column:inventory.inventory_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "product_id",
+      "parent_table": "inventory",
+      "data_type": "INTEGER",
+      "description": "Identifier linking the inventory record to a product in the products table; must be an INTEGER and cannot be NULL.",
+      "is_primary_key": false,
+      "is_foreign_key": true,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:inventory.product_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "warehouse_location",
+      "parent_table": "inventory",
+      "data_type": "TEXT",
+      "description": "Textual code or address indicating where the inventory is stored; cannot be NULL.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:inventory.warehouse_location"
+    },
+    {
+      "node_type": "column",
+      "column_name": "quantity_on_hand",
+      "parent_table": "inventory",
+      "data_type": "INTEGER",
+      "description": "Current number of units available for sale, defaults to 0 if not specified.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "0",
+      "id": "column:inventory.quantity_on_hand"
+    },
+    {
+      "node_type": "column",
+      "column_name": "reserved_quantity",
+      "parent_table": "inventory",
+      "data_type": "INTEGER",
+      "description": "Units reserved for pending orders, defaults to 0.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "0",
+      "id": "column:inventory.reserved_quantity"
+    },
+    {
+      "node_type": "column",
+      "column_name": "reorder_level",
+      "parent_table": "inventory",
+      "data_type": "INTEGER",
+      "description": "Threshold quantity that triggers a reorder; defaults to 10.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "10",
+      "id": "column:inventory.reorder_level"
+    },
+    {
+      "node_type": "column",
+      "column_name": "last_restocked_at",
+      "parent_table": "inventory",
+      "data_type": "TEXT",
+      "description": "Timestamp of the most recent restocking event, stored as TEXT and may be NULL.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": false,
+      "default_value": "",
+      "id": "column:inventory.last_restocked_at"
+    },
+    {
+      "node_type": "table",
+      "table_name": "order_coupons",
+      "description": "The order_coupons table records coupons applied to individual orders, storing the discount amount applied per coupon per order.",
+      "primary_keys": "order_coupon_id",
+      "id": "table:order_coupons"
+    },
+    {
+      "node_type": "column",
+      "column_name": "order_coupon_id",
+      "parent_table": "order_coupons",
+      "data_type": "INTEGER",
+      "description": "A unique integer identifier for each coupon application record, serving as the primary key.",
+      "is_primary_key": true,
+      "is_foreign_key": false,
+      "not_null": false,
+      "default_value": "",
+      "id": "column:order_coupons.order_coupon_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "order_id",
+      "parent_table": "order_coupons",
+      "data_type": "INTEGER",
+      "description": "An integer foreign key referencing orders.order_id, indicating which order the coupon was applied to; this field is required.",
+      "is_primary_key": false,
+      "is_foreign_key": true,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:order_coupons.order_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "coupon_id",
+      "parent_table": "order_coupons",
+      "data_type": "INTEGER",
+      "description": "An integer foreign key referencing coupons.coupon_id, indicating which coupon was applied; this field is required.",
+      "is_primary_key": false,
+      "is_foreign_key": true,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:order_coupons.coupon_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "discount_applied",
+      "parent_table": "order_coupons",
+      "data_type": "REAL",
+      "description": "A real number representing the monetary discount applied to the order by this coupon; this field is required.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:order_coupons.discount_applied"
+    },
+    {
+      "node_type": "table",
+      "table_name": "order_items",
+      "description": "The order_items table records each product included in a customer's order, storing quantity, unit price, and line total for that item.",
+      "primary_keys": "order_item_id",
+      "id": "table:order_items"
+    },
+    {
+      "node_type": "column",
+      "column_name": "order_item_id",
+      "parent_table": "order_items",
+      "data_type": "INTEGER",
+      "description": "Primary key, unique identifier for each order item record.",
+      "is_primary_key": true,
+      "is_foreign_key": false,
+      "not_null": false,
+      "default_value": "",
+      "id": "column:order_items.order_item_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "order_id",
+      "parent_table": "order_items",
+      "data_type": "INTEGER",
+      "description": "Foreign key referencing orders.order_id, identifies the order to which this item belongs.",
+      "is_primary_key": false,
+      "is_foreign_key": true,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:order_items.order_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "product_id",
+      "parent_table": "order_items",
+      "data_type": "INTEGER",
+      "description": "Foreign key referencing products.product_id, identifies the product sold.",
+      "is_primary_key": false,
+      "is_foreign_key": true,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:order_items.product_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "quantity",
+      "parent_table": "order_items",
+      "data_type": "INTEGER",
+      "description": "Number of units of the product ordered.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:order_items.quantity"
+    },
+    {
+      "node_type": "column",
+      "column_name": "unit_price",
+      "parent_table": "order_items",
+      "data_type": "REAL",
+      "description": "Price per unit of the product at the time of the order.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:order_items.unit_price"
+    },
+    {
+      "node_type": "column",
+      "column_name": "line_total",
+      "parent_table": "order_items",
+      "data_type": "REAL",
+      "description": "Total price for this line item (quantity multiplied by unit_price).",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:order_items.line_total"
+    },
+    {
+      "node_type": "table",
+      "table_name": "orders",
+      "description": "The orders table records each purchase made by a customer, capturing the customer, addresses, dates, status, and monetary totals.",
+      "primary_keys": "order_id",
+      "id": "table:orders"
+    },
+    {
+      "node_type": "column",
+      "column_name": "order_id",
+      "parent_table": "orders",
+      "data_type": "INTEGER",
+      "description": "order_id is an INTEGER primary key that uniquely identifies each order; it may be NULL until assigned by the database.",
+      "is_primary_key": true,
+      "is_foreign_key": false,
+      "not_null": false,
+      "default_value": "",
+      "id": "column:orders.order_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "customer_id",
+      "parent_table": "orders",
+      "data_type": "INTEGER",
+      "description": "customer_id is an INTEGER foreign key referencing customers.customer_id, indicating which customer placed the order; it cannot be NULL.",
+      "is_primary_key": false,
+      "is_foreign_key": true,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:orders.customer_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "shipping_address_id",
+      "parent_table": "orders",
+      "data_type": "INTEGER",
+      "description": "shipping_address_id is an INTEGER foreign key referencing addresses.address_id, specifying the shipping address for the order; it cannot be NULL.",
+      "is_primary_key": false,
+      "is_foreign_key": true,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:orders.shipping_address_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "billing_address_id",
+      "parent_table": "orders",
+      "data_type": "INTEGER",
+      "description": "billing_address_id is an INTEGER foreign key referencing addresses.address_id, specifying the billing address for the order; it cannot be NULL.",
+      "is_primary_key": false,
+      "is_foreign_key": true,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:orders.billing_address_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "order_date",
+      "parent_table": "orders",
+      "data_type": "TEXT",
+      "description": "order_date is a TEXT field storing the date and time the order was placed, defaulting to the current timestamp if not provided; it cannot be NULL.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "datetime('now')",
+      "id": "column:orders.order_date"
+    },
+    {
+      "node_type": "column",
+      "column_name": "status",
+      "parent_table": "orders",
+      "data_type": "TEXT",
+      "description": "status is a TEXT field indicating the current state of the order (e.g., pending, shipped, completed), defaulting to 'pending'; it cannot be NULL.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "'pending'",
+      "id": "column:orders.status"
+    },
+    {
+      "node_type": "column",
+      "column_name": "subtotal_amount",
+      "parent_table": "orders",
+      "data_type": "REAL",
+      "description": "subtotal_amount is a REAL field representing the total cost of items before discounts and shipping; it cannot be NULL.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:orders.subtotal_amount"
+    },
+    {
+      "node_type": "column",
+      "column_name": "discount_amount",
+      "parent_table": "orders",
+      "data_type": "REAL",
+      "description": "discount_amount is a REAL field indicating any discount applied to the order, defaulting to 0; it cannot be NULL.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "0",
+      "id": "column:orders.discount_amount"
+    },
+    {
+      "node_type": "column",
+      "column_name": "shipping_cost",
+      "parent_table": "orders",
+      "data_type": "REAL",
+      "description": "shipping_cost is a REAL field indicating the cost of shipping for the order, defaulting to 0; it cannot be NULL.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "0",
+      "id": "column:orders.shipping_cost"
+    },
+    {
+      "node_type": "column",
+      "column_name": "total_amount",
+      "parent_table": "orders",
+      "data_type": "REAL",
+      "description": "total_amount is a REAL field representing the final amount charged to the customer, calculated as subtotal minus discount plus shipping; it cannot be NULL.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:orders.total_amount"
+    },
+    {
+      "node_type": "table",
+      "table_name": "payments",
+      "description": "The payments table records financial transactions for customer orders, storing details such as payment method, status, amount, and timestamps.",
+      "primary_keys": "payment_id",
+      "id": "table:payments"
+    },
+    {
+      "node_type": "column",
+      "column_name": "payment_id",
+      "parent_table": "payments",
+      "data_type": "INTEGER",
+      "description": "Unique identifier for each payment record (INTEGER, primary key).",
+      "is_primary_key": true,
+      "is_foreign_key": false,
+      "not_null": false,
+      "default_value": "",
+      "id": "column:payments.payment_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "order_id",
+      "parent_table": "payments",
+      "data_type": "INTEGER",
+      "description": "Identifier linking the payment to a specific order (INTEGER, NOT NULL, foreign key to orders.order_id).",
+      "is_primary_key": false,
+      "is_foreign_key": true,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:payments.order_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "payment_method",
+      "parent_table": "payments",
+      "data_type": "TEXT",
+      "description": "Method used for the payment (TEXT, NOT NULL).",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:payments.payment_method"
+    },
+    {
+      "node_type": "column",
+      "column_name": "payment_status",
+      "parent_table": "payments",
+      "data_type": "TEXT",
+      "description": "Current status of the payment (TEXT, NOT NULL).",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:payments.payment_status"
+    },
+    {
+      "node_type": "column",
+      "column_name": "amount",
+      "parent_table": "payments",
+      "data_type": "REAL",
+      "description": "Monetary amount of the payment (REAL, NOT NULL).",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:payments.amount"
+    },
+    {
+      "node_type": "column",
+      "column_name": "transaction_reference",
+      "parent_table": "payments",
+      "data_type": "TEXT",
+      "description": "External transaction reference or receipt number (TEXT, NOT NULL).",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:payments.transaction_reference"
+    },
+    {
+      "node_type": "column",
+      "column_name": "paid_at",
+      "parent_table": "payments",
+      "data_type": "TEXT",
+      "description": "Timestamp when the payment was completed (TEXT, nullable).",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": false,
+      "default_value": "",
+      "id": "column:payments.paid_at"
+    },
+    {
+      "node_type": "table",
+      "table_name": "products",
+      "description": "The products table stores catalog items available for sale, including identifiers, SKUs, names, descriptions, pricing, and status flags.",
+      "primary_keys": "product_id",
+      "id": "table:products"
+    },
+    {
+      "node_type": "column",
+      "column_name": "product_id",
+      "parent_table": "products",
+      "data_type": "INTEGER",
+      "description": "INTEGER primary key, unique identifier for each product; nullable due to autoincrement behavior.",
+      "is_primary_key": true,
+      "is_foreign_key": false,
+      "not_null": false,
+      "default_value": "",
+      "id": "column:products.product_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "sku",
+      "parent_table": "products",
+      "data_type": "TEXT",
+      "description": "TEXT, non-null, unique product stock-keeping unit code.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:products.sku"
+    },
+    {
+      "node_type": "column",
+      "column_name": "name",
+      "parent_table": "products",
+      "data_type": "TEXT",
+      "description": "TEXT, non-null, product name.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:products.name"
+    },
+    {
+      "node_type": "column",
+      "column_name": "description",
+      "parent_table": "products",
+      "data_type": "TEXT",
+      "description": "TEXT, optional product description.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": false,
+      "default_value": "",
+      "id": "column:products.description"
+    },
+    {
+      "node_type": "column",
+      "column_name": "category_id",
+      "parent_table": "products",
+      "data_type": "INTEGER",
+      "description": "INTEGER, non-null, foreign key referencing categories.category_id.",
+      "is_primary_key": false,
+      "is_foreign_key": true,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:products.category_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "supplier_id",
+      "parent_table": "products",
+      "data_type": "INTEGER",
+      "description": "INTEGER, non-null, foreign key referencing suppliers.supplier_id.",
+      "is_primary_key": false,
+      "is_foreign_key": true,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:products.supplier_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "price",
+      "parent_table": "products",
+      "data_type": "REAL",
+      "description": "REAL, non-null, product price.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:products.price"
+    },
+    {
+      "node_type": "column",
+      "column_name": "is_active",
+      "parent_table": "products",
+      "data_type": "INTEGER",
+      "description": "INTEGER, non-null, default 1 indicating the product is active (1) or inactive (0).",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "1",
+      "id": "column:products.is_active"
+    },
+    {
+      "node_type": "column",
+      "column_name": "created_at",
+      "parent_table": "products",
+      "data_type": "TEXT",
+      "description": "TEXT, non-null, default datetime('now') capturing creation timestamp.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "datetime('now')",
+      "id": "column:products.created_at"
+    },
+    {
+      "node_type": "table",
+      "table_name": "reviews",
+      "description": "The reviews table stores customer feedback on products, including rating, title, comment, verification status, and timestamps.",
+      "primary_keys": "review_id",
+      "id": "table:reviews"
+    },
+    {
+      "node_type": "column",
+      "column_name": "review_id",
+      "parent_table": "reviews",
+      "data_type": "INTEGER",
+      "description": "INTEGER primary key, unique identifier for each review, nullable but typically auto-incremented by SQLite.",
+      "is_primary_key": true,
+      "is_foreign_key": false,
+      "not_null": false,
+      "default_value": "",
+      "id": "column:reviews.review_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "product_id",
+      "parent_table": "reviews",
+      "data_type": "INTEGER",
+      "description": "INTEGER foreign key referencing products.product_id, required, links review to the product being reviewed.",
+      "is_primary_key": false,
+      "is_foreign_key": true,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:reviews.product_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "customer_id",
+      "parent_table": "reviews",
+      "data_type": "INTEGER",
+      "description": "INTEGER foreign key referencing customers.customer_id, required, links review to the customer who wrote it.",
+      "is_primary_key": false,
+      "is_foreign_key": true,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:reviews.customer_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "rating",
+      "parent_table": "reviews",
+      "data_type": "INTEGER",
+      "description": "INTEGER required, represents the star rating given by the customer.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:reviews.rating"
+    },
+    {
+      "node_type": "column",
+      "column_name": "title",
+      "parent_table": "reviews",
+      "data_type": "TEXT",
+      "description": "TEXT required, short headline of the review.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:reviews.title"
+    },
+    {
+      "node_type": "column",
+      "column_name": "comment",
+      "parent_table": "reviews",
+      "data_type": "TEXT",
+      "description": "TEXT optional, detailed review text.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": false,
+      "default_value": "",
+      "id": "column:reviews.comment"
+    },
+    {
+      "node_type": "column",
+      "column_name": "is_verified_purchase",
+      "parent_table": "reviews",
+      "data_type": "INTEGER",
+      "description": "INTEGER required, defaults to 0, indicates whether the review comes from a verified purchase (1) or not (0).",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "0",
+      "id": "column:reviews.is_verified_purchase"
+    },
+    {
+      "node_type": "column",
+      "column_name": "created_at",
+      "parent_table": "reviews",
+      "data_type": "TEXT",
+      "description": "TEXT required, defaults to datetime('now'), records when the review was created.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "datetime('now')",
+      "id": "column:reviews.created_at"
+    },
+    {
+      "node_type": "table",
+      "table_name": "shipments",
+      "description": "The shipments table records the shipping details for each order, linking shipments to orders and addresses and tracking carrier information and status.",
+      "primary_keys": "shipment_id",
+      "id": "table:shipments"
+    },
+    {
+      "node_type": "column",
+      "column_name": "shipment_id",
+      "parent_table": "shipments",
+      "data_type": "INTEGER",
+      "description": "INTEGER primary key that uniquely identifies a shipment record.",
+      "is_primary_key": true,
+      "is_foreign_key": false,
+      "not_null": false,
+      "default_value": "",
+      "id": "column:shipments.shipment_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "order_id",
+      "parent_table": "shipments",
+      "data_type": "INTEGER",
+      "description": "INTEGER foreign key referencing orders.order_id; must be present for every shipment.",
+      "is_primary_key": false,
+      "is_foreign_key": true,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:shipments.order_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "shipping_address_id",
+      "parent_table": "shipments",
+      "data_type": "INTEGER",
+      "description": "INTEGER foreign key referencing addresses.address_id; required to specify the delivery address.",
+      "is_primary_key": false,
+      "is_foreign_key": true,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:shipments.shipping_address_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "carrier",
+      "parent_table": "shipments",
+      "data_type": "TEXT",
+      "description": "TEXT non-null field indicating the shipping carrier (e.g., UPS, FedEx).",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:shipments.carrier"
+    },
+    {
+      "node_type": "column",
+      "column_name": "tracking_number",
+      "parent_table": "shipments",
+      "data_type": "TEXT",
+      "description": "TEXT non-null field containing the carrier's tracking number for the shipment.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:shipments.tracking_number"
+    },
+    {
+      "node_type": "column",
+      "column_name": "shipment_status",
+      "parent_table": "shipments",
+      "data_type": "TEXT",
+      "description": "TEXT non-null field representing the current status of the shipment (e.g., 'shipped', 'in transit', 'delivered').",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:shipments.shipment_status"
+    },
+    {
+      "node_type": "column",
+      "column_name": "shipped_at",
+      "parent_table": "shipments",
+      "data_type": "TEXT",
+      "description": "TEXT optional timestamp of when the shipment was sent.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": false,
+      "default_value": "",
+      "id": "column:shipments.shipped_at"
+    },
+    {
+      "node_type": "column",
+      "column_name": "delivered_at",
+      "parent_table": "shipments",
+      "data_type": "TEXT",
+      "description": "TEXT optional timestamp of when the shipment was delivered.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": false,
+      "default_value": "",
+      "id": "column:shipments.delivered_at"
+    },
+    {
+      "node_type": "table",
+      "table_name": "suppliers",
+      "description": "The suppliers table stores information about vendors that provide products to the e-commerce platform, including contact details and performance rating.",
+      "primary_keys": "supplier_id",
+      "id": "table:suppliers"
+    },
+    {
+      "node_type": "column",
+      "column_name": "supplier_id",
+      "parent_table": "suppliers",
+      "data_type": "INTEGER",
+      "description": "Primary key, integer, unique identifier for each supplier.",
+      "is_primary_key": true,
+      "is_foreign_key": false,
+      "not_null": false,
+      "default_value": "",
+      "id": "column:suppliers.supplier_id"
+    },
+    {
+      "node_type": "column",
+      "column_name": "company_name",
+      "parent_table": "suppliers",
+      "data_type": "TEXT",
+      "description": "Text, not null, name of the supplier company.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:suppliers.company_name"
+    },
+    {
+      "node_type": "column",
+      "column_name": "contact_name",
+      "parent_table": "suppliers",
+      "data_type": "TEXT",
+      "description": "Text, not null, name of the primary contact person.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:suppliers.contact_name"
+    },
+    {
+      "node_type": "column",
+      "column_name": "contact_email",
+      "parent_table": "suppliers",
+      "data_type": "TEXT",
+      "description": "Text, not null, email address of the contact person.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:suppliers.contact_email"
+    },
+    {
+      "node_type": "column",
+      "column_name": "phone",
+      "parent_table": "suppliers",
+      "data_type": "TEXT",
+      "description": "Text, optional, phone number of the supplier.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": false,
+      "default_value": "",
+      "id": "column:suppliers.phone"
+    },
+    {
+      "node_type": "column",
+      "column_name": "country",
+      "parent_table": "suppliers",
+      "data_type": "TEXT",
+      "description": "Text, not null, country where the supplier is located.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": true,
+      "default_value": "",
+      "id": "column:suppliers.country"
+    },
+    {
+      "node_type": "column",
+      "column_name": "rating",
+      "parent_table": "suppliers",
+      "data_type": "REAL",
+      "description": "Real, optional, performance rating of the supplier.",
+      "is_primary_key": false,
+      "is_foreign_key": false,
+      "not_null": false,
+      "default_value": "",
+      "id": "column:suppliers.rating"
+    }
+  ],
+  "edges": [
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "addresses",
+      "column_name": "address_id",
+      "source": "table:addresses",
+      "target": "column:addresses.address_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "addresses",
+      "column_name": "customer_id",
+      "source": "table:addresses",
+      "target": "column:addresses.customer_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "addresses",
+      "column_name": "address_type",
+      "source": "table:addresses",
+      "target": "column:addresses.address_type",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "addresses",
+      "column_name": "street_line1",
+      "source": "table:addresses",
+      "target": "column:addresses.street_line1",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "addresses",
+      "column_name": "street_line2",
+      "source": "table:addresses",
+      "target": "column:addresses.street_line2",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "addresses",
+      "column_name": "city",
+      "source": "table:addresses",
+      "target": "column:addresses.city",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "addresses",
+      "column_name": "state",
+      "source": "table:addresses",
+      "target": "column:addresses.state",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "addresses",
+      "column_name": "postal_code",
+      "source": "table:addresses",
+      "target": "column:addresses.postal_code",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "addresses",
+      "column_name": "country",
+      "source": "table:addresses",
+      "target": "column:addresses.country",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "addresses",
+      "column_name": "is_default",
+      "source": "table:addresses",
+      "target": "column:addresses.is_default",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "REFERENCES",
+      "source_table": "addresses",
+      "source_column": "customer_id",
+      "referenced_table": "customers",
+      "referenced_column": "customer_id",
+      "on_update": "NO ACTION",
+      "on_delete": "CASCADE",
+      "description": "The addresses table's customer_id column references the customers table's customer_id column, establishing a relationship between an address and its owning customer.",
+      "source": "column:addresses.customer_id",
+      "target": "column:customers.customer_id",
+      "key": "REFERENCES:addresses.customer_id->customers.customer_id:0"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "cart_items",
+      "column_name": "cart_item_id",
+      "source": "table:cart_items",
+      "target": "column:cart_items.cart_item_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "cart_items",
+      "column_name": "cart_id",
+      "source": "table:cart_items",
+      "target": "column:cart_items.cart_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "cart_items",
+      "column_name": "product_id",
+      "source": "table:cart_items",
+      "target": "column:cart_items.product_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "cart_items",
+      "column_name": "quantity",
+      "source": "table:cart_items",
+      "target": "column:cart_items.quantity",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "cart_items",
+      "column_name": "added_at",
+      "source": "table:cart_items",
+      "target": "column:cart_items.added_at",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "REFERENCES",
+      "source_table": "cart_items",
+      "source_column": "cart_id",
+      "referenced_table": "carts",
+      "referenced_column": "cart_id",
+      "on_update": "NO ACTION",
+      "on_delete": "CASCADE",
+      "description": "In cart_items, the cart_id column references carts.cart_id, linking each cart item to its cart.",
+      "source": "column:cart_items.cart_id",
+      "target": "column:carts.cart_id",
+      "key": "REFERENCES:cart_items.cart_id->carts.cart_id:1"
+    },
+    {
+      "edge_type": "REFERENCES",
+      "source_table": "cart_items",
+      "source_column": "product_id",
+      "referenced_table": "products",
+      "referenced_column": "product_id",
+      "on_update": "NO ACTION",
+      "on_delete": "CASCADE",
+      "description": "In cart_items, the product_id column references products.product_id, linking each cart item to its product.",
+      "source": "column:cart_items.product_id",
+      "target": "column:products.product_id",
+      "key": "REFERENCES:cart_items.product_id->products.product_id:0"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "carts",
+      "column_name": "cart_id",
+      "source": "table:carts",
+      "target": "column:carts.cart_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "carts",
+      "column_name": "customer_id",
+      "source": "table:carts",
+      "target": "column:carts.customer_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "carts",
+      "column_name": "status",
+      "source": "table:carts",
+      "target": "column:carts.status",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "carts",
+      "column_name": "updated_at",
+      "source": "table:carts",
+      "target": "column:carts.updated_at",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "REFERENCES",
+      "source_table": "carts",
+      "source_column": "customer_id",
+      "referenced_table": "customers",
+      "referenced_column": "customer_id",
+      "on_update": "NO ACTION",
+      "on_delete": "CASCADE",
+      "description": "The carts.customer_id column references customers.customer_id, establishing a relationship between a cart and its owning customer.",
+      "source": "column:carts.customer_id",
+      "target": "column:customers.customer_id",
+      "key": "REFERENCES:carts.customer_id->customers.customer_id:0"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "categories",
+      "column_name": "category_id",
+      "source": "table:categories",
+      "target": "column:categories.category_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "categories",
+      "column_name": "name",
+      "source": "table:categories",
+      "target": "column:categories.name",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "categories",
+      "column_name": "description",
+      "source": "table:categories",
+      "target": "column:categories.description",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "categories",
+      "column_name": "parent_category_id",
+      "source": "table:categories",
+      "target": "column:categories.parent_category_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "REFERENCES",
+      "source_table": "categories",
+      "source_column": "parent_category_id",
+      "referenced_table": "categories",
+      "referenced_column": "category_id",
+      "on_update": "NO ACTION",
+      "on_delete": "SET NULL",
+      "description": "The categories table's parent_category_id column references the categories table's category_id column to create a self-referential hierarchy.",
+      "source": "column:categories.parent_category_id",
+      "target": "column:categories.category_id",
+      "key": "REFERENCES:categories.parent_category_id->categories.category_id:0"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "coupons",
+      "column_name": "coupon_id",
+      "source": "table:coupons",
+      "target": "column:coupons.coupon_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "coupons",
+      "column_name": "code",
+      "source": "table:coupons",
+      "target": "column:coupons.code",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "coupons",
+      "column_name": "description",
+      "source": "table:coupons",
+      "target": "column:coupons.description",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "coupons",
+      "column_name": "discount_type",
+      "source": "table:coupons",
+      "target": "column:coupons.discount_type",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "coupons",
+      "column_name": "discount_value",
+      "source": "table:coupons",
+      "target": "column:coupons.discount_value",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "coupons",
+      "column_name": "min_order_amount",
+      "source": "table:coupons",
+      "target": "column:coupons.min_order_amount",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "coupons",
+      "column_name": "valid_from",
+      "source": "table:coupons",
+      "target": "column:coupons.valid_from",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "coupons",
+      "column_name": "valid_until",
+      "source": "table:coupons",
+      "target": "column:coupons.valid_until",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "coupons",
+      "column_name": "is_active",
+      "source": "table:coupons",
+      "target": "column:coupons.is_active",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "customers",
+      "column_name": "customer_id",
+      "source": "table:customers",
+      "target": "column:customers.customer_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "customers",
+      "column_name": "first_name",
+      "source": "table:customers",
+      "target": "column:customers.first_name",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "customers",
+      "column_name": "last_name",
+      "source": "table:customers",
+      "target": "column:customers.last_name",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "customers",
+      "column_name": "email",
+      "source": "table:customers",
+      "target": "column:customers.email",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "customers",
+      "column_name": "phone",
+      "source": "table:customers",
+      "target": "column:customers.phone",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "customers",
+      "column_name": "account_status",
+      "source": "table:customers",
+      "target": "column:customers.account_status",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "customers",
+      "column_name": "created_at",
+      "source": "table:customers",
+      "target": "column:customers.created_at",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "inventory",
+      "column_name": "inventory_id",
+      "source": "table:inventory",
+      "target": "column:inventory.inventory_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "inventory",
+      "column_name": "product_id",
+      "source": "table:inventory",
+      "target": "column:inventory.product_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "inventory",
+      "column_name": "warehouse_location",
+      "source": "table:inventory",
+      "target": "column:inventory.warehouse_location",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "inventory",
+      "column_name": "quantity_on_hand",
+      "source": "table:inventory",
+      "target": "column:inventory.quantity_on_hand",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "inventory",
+      "column_name": "reserved_quantity",
+      "source": "table:inventory",
+      "target": "column:inventory.reserved_quantity",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "inventory",
+      "column_name": "reorder_level",
+      "source": "table:inventory",
+      "target": "column:inventory.reorder_level",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "inventory",
+      "column_name": "last_restocked_at",
+      "source": "table:inventory",
+      "target": "column:inventory.last_restocked_at",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "REFERENCES",
+      "source_table": "inventory",
+      "source_column": "product_id",
+      "referenced_table": "products",
+      "referenced_column": "product_id",
+      "on_update": "NO ACTION",
+      "on_delete": "CASCADE",
+      "description": "The inventory table's product_id column references the products table's product_id column, linking each inventory record to its corresponding product.",
+      "source": "column:inventory.product_id",
+      "target": "column:products.product_id",
+      "key": "REFERENCES:inventory.product_id->products.product_id:0"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "order_coupons",
+      "column_name": "order_coupon_id",
+      "source": "table:order_coupons",
+      "target": "column:order_coupons.order_coupon_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "order_coupons",
+      "column_name": "order_id",
+      "source": "table:order_coupons",
+      "target": "column:order_coupons.order_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "order_coupons",
+      "column_name": "coupon_id",
+      "source": "table:order_coupons",
+      "target": "column:order_coupons.coupon_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "order_coupons",
+      "column_name": "discount_applied",
+      "source": "table:order_coupons",
+      "target": "column:order_coupons.discount_applied",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "REFERENCES",
+      "source_table": "order_coupons",
+      "source_column": "order_id",
+      "referenced_table": "orders",
+      "referenced_column": "order_id",
+      "on_update": "NO ACTION",
+      "on_delete": "CASCADE",
+      "description": "In the order_coupons table, the order_id column references the order_id column of the orders table, linking each coupon application to the specific order.",
+      "source": "column:order_coupons.order_id",
+      "target": "column:orders.order_id",
+      "key": "REFERENCES:order_coupons.order_id->orders.order_id:1"
+    },
+    {
+      "edge_type": "REFERENCES",
+      "source_table": "order_coupons",
+      "source_column": "coupon_id",
+      "referenced_table": "coupons",
+      "referenced_column": "coupon_id",
+      "on_update": "NO ACTION",
+      "on_delete": "RESTRICT",
+      "description": "In the order_coupons table, the coupon_id column references the coupon_id column of the coupons table, linking each applied coupon to its definition.",
+      "source": "column:order_coupons.coupon_id",
+      "target": "column:coupons.coupon_id",
+      "key": "REFERENCES:order_coupons.coupon_id->coupons.coupon_id:0"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "order_items",
+      "column_name": "order_item_id",
+      "source": "table:order_items",
+      "target": "column:order_items.order_item_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "order_items",
+      "column_name": "order_id",
+      "source": "table:order_items",
+      "target": "column:order_items.order_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "order_items",
+      "column_name": "product_id",
+      "source": "table:order_items",
+      "target": "column:order_items.product_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "order_items",
+      "column_name": "quantity",
+      "source": "table:order_items",
+      "target": "column:order_items.quantity",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "order_items",
+      "column_name": "unit_price",
+      "source": "table:order_items",
+      "target": "column:order_items.unit_price",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "order_items",
+      "column_name": "line_total",
+      "source": "table:order_items",
+      "target": "column:order_items.line_total",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "REFERENCES",
+      "source_table": "order_items",
+      "source_column": "order_id",
+      "referenced_table": "orders",
+      "referenced_column": "order_id",
+      "on_update": "NO ACTION",
+      "on_delete": "CASCADE",
+      "description": "The order_items.order_id column references orders.order_id, linking each order item to its parent order.",
+      "source": "column:order_items.order_id",
+      "target": "column:orders.order_id",
+      "key": "REFERENCES:order_items.order_id->orders.order_id:1"
+    },
+    {
+      "edge_type": "REFERENCES",
+      "source_table": "order_items",
+      "source_column": "product_id",
+      "referenced_table": "products",
+      "referenced_column": "product_id",
+      "on_update": "NO ACTION",
+      "on_delete": "RESTRICT",
+      "description": "The order_items.product_id column references products.product_id, linking each order item to its product.",
+      "source": "column:order_items.product_id",
+      "target": "column:products.product_id",
+      "key": "REFERENCES:order_items.product_id->products.product_id:0"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "orders",
+      "column_name": "order_id",
+      "source": "table:orders",
+      "target": "column:orders.order_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "orders",
+      "column_name": "customer_id",
+      "source": "table:orders",
+      "target": "column:orders.customer_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "orders",
+      "column_name": "shipping_address_id",
+      "source": "table:orders",
+      "target": "column:orders.shipping_address_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "orders",
+      "column_name": "billing_address_id",
+      "source": "table:orders",
+      "target": "column:orders.billing_address_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "orders",
+      "column_name": "order_date",
+      "source": "table:orders",
+      "target": "column:orders.order_date",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "orders",
+      "column_name": "status",
+      "source": "table:orders",
+      "target": "column:orders.status",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "orders",
+      "column_name": "subtotal_amount",
+      "source": "table:orders",
+      "target": "column:orders.subtotal_amount",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "orders",
+      "column_name": "discount_amount",
+      "source": "table:orders",
+      "target": "column:orders.discount_amount",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "orders",
+      "column_name": "shipping_cost",
+      "source": "table:orders",
+      "target": "column:orders.shipping_cost",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "orders",
+      "column_name": "total_amount",
+      "source": "table:orders",
+      "target": "column:orders.total_amount",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "REFERENCES",
+      "source_table": "orders",
+      "source_column": "customer_id",
+      "referenced_table": "customers",
+      "referenced_column": "customer_id",
+      "on_update": "NO ACTION",
+      "on_delete": "RESTRICT",
+      "description": "The orders table's customer_id column references customers.customer_id, linking each order to the customer who placed it.",
+      "source": "column:orders.customer_id",
+      "target": "column:customers.customer_id",
+      "key": "REFERENCES:orders.customer_id->customers.customer_id:2"
+    },
+    {
+      "edge_type": "REFERENCES",
+      "source_table": "orders",
+      "source_column": "shipping_address_id",
+      "referenced_table": "addresses",
+      "referenced_column": "address_id",
+      "on_update": "NO ACTION",
+      "on_delete": "RESTRICT",
+      "description": "The orders table's shipping_address_id column references addresses.address_id, linking each order to its shipping address.",
+      "source": "column:orders.shipping_address_id",
+      "target": "column:addresses.address_id",
+      "key": "REFERENCES:orders.shipping_address_id->addresses.address_id:1"
+    },
+    {
+      "edge_type": "REFERENCES",
+      "source_table": "orders",
+      "source_column": "billing_address_id",
+      "referenced_table": "addresses",
+      "referenced_column": "address_id",
+      "on_update": "NO ACTION",
+      "on_delete": "RESTRICT",
+      "description": "The orders table's billing_address_id column references addresses.address_id, linking each order to its billing address.",
+      "source": "column:orders.billing_address_id",
+      "target": "column:addresses.address_id",
+      "key": "REFERENCES:orders.billing_address_id->addresses.address_id:0"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "payments",
+      "column_name": "payment_id",
+      "source": "table:payments",
+      "target": "column:payments.payment_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "payments",
+      "column_name": "order_id",
+      "source": "table:payments",
+      "target": "column:payments.order_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "payments",
+      "column_name": "payment_method",
+      "source": "table:payments",
+      "target": "column:payments.payment_method",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "payments",
+      "column_name": "payment_status",
+      "source": "table:payments",
+      "target": "column:payments.payment_status",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "payments",
+      "column_name": "amount",
+      "source": "table:payments",
+      "target": "column:payments.amount",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "payments",
+      "column_name": "transaction_reference",
+      "source": "table:payments",
+      "target": "column:payments.transaction_reference",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "payments",
+      "column_name": "paid_at",
+      "source": "table:payments",
+      "target": "column:payments.paid_at",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "REFERENCES",
+      "source_table": "payments",
+      "source_column": "order_id",
+      "referenced_table": "orders",
+      "referenced_column": "order_id",
+      "on_update": "NO ACTION",
+      "on_delete": "CASCADE",
+      "description": "The payments table's order_id column references the orders table's order_id column.",
+      "source": "column:payments.order_id",
+      "target": "column:orders.order_id",
+      "key": "REFERENCES:payments.order_id->orders.order_id:0"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "products",
+      "column_name": "product_id",
+      "source": "table:products",
+      "target": "column:products.product_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "products",
+      "column_name": "sku",
+      "source": "table:products",
+      "target": "column:products.sku",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "products",
+      "column_name": "name",
+      "source": "table:products",
+      "target": "column:products.name",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "products",
+      "column_name": "description",
+      "source": "table:products",
+      "target": "column:products.description",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "products",
+      "column_name": "category_id",
+      "source": "table:products",
+      "target": "column:products.category_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "products",
+      "column_name": "supplier_id",
+      "source": "table:products",
+      "target": "column:products.supplier_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "products",
+      "column_name": "price",
+      "source": "table:products",
+      "target": "column:products.price",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "products",
+      "column_name": "is_active",
+      "source": "table:products",
+      "target": "column:products.is_active",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "products",
+      "column_name": "created_at",
+      "source": "table:products",
+      "target": "column:products.created_at",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "REFERENCES",
+      "source_table": "products",
+      "source_column": "category_id",
+      "referenced_table": "categories",
+      "referenced_column": "category_id",
+      "on_update": "NO ACTION",
+      "on_delete": "RESTRICT",
+      "description": "The products table's category_id column references categories.category_id, linking each product to its category.",
+      "source": "column:products.category_id",
+      "target": "column:categories.category_id",
+      "key": "REFERENCES:products.category_id->categories.category_id:1"
+    },
+    {
+      "edge_type": "REFERENCES",
+      "source_table": "products",
+      "source_column": "supplier_id",
+      "referenced_table": "suppliers",
+      "referenced_column": "supplier_id",
+      "on_update": "NO ACTION",
+      "on_delete": "RESTRICT",
+      "description": "The products table's supplier_id column references suppliers.supplier_id, linking each product to its supplier.",
+      "source": "column:products.supplier_id",
+      "target": "column:suppliers.supplier_id",
+      "key": "REFERENCES:products.supplier_id->suppliers.supplier_id:0"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "reviews",
+      "column_name": "review_id",
+      "source": "table:reviews",
+      "target": "column:reviews.review_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "reviews",
+      "column_name": "product_id",
+      "source": "table:reviews",
+      "target": "column:reviews.product_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "reviews",
+      "column_name": "customer_id",
+      "source": "table:reviews",
+      "target": "column:reviews.customer_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "reviews",
+      "column_name": "rating",
+      "source": "table:reviews",
+      "target": "column:reviews.rating",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "reviews",
+      "column_name": "title",
+      "source": "table:reviews",
+      "target": "column:reviews.title",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "reviews",
+      "column_name": "comment",
+      "source": "table:reviews",
+      "target": "column:reviews.comment",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "reviews",
+      "column_name": "is_verified_purchase",
+      "source": "table:reviews",
+      "target": "column:reviews.is_verified_purchase",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "reviews",
+      "column_name": "created_at",
+      "source": "table:reviews",
+      "target": "column:reviews.created_at",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "REFERENCES",
+      "source_table": "reviews",
+      "source_column": "product_id",
+      "referenced_table": "products",
+      "referenced_column": "product_id",
+      "on_update": "NO ACTION",
+      "on_delete": "CASCADE",
+      "description": "The reviews table's product_id column references the products table's product_id column, linking each review to the product being reviewed.",
+      "source": "column:reviews.product_id",
+      "target": "column:products.product_id",
+      "key": "REFERENCES:reviews.product_id->products.product_id:1"
+    },
+    {
+      "edge_type": "REFERENCES",
+      "source_table": "reviews",
+      "source_column": "customer_id",
+      "referenced_table": "customers",
+      "referenced_column": "customer_id",
+      "on_update": "NO ACTION",
+      "on_delete": "CASCADE",
+      "description": "The reviews table's customer_id column references the customers table's customer_id column, linking each review to its author.",
+      "source": "column:reviews.customer_id",
+      "target": "column:customers.customer_id",
+      "key": "REFERENCES:reviews.customer_id->customers.customer_id:0"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "shipments",
+      "column_name": "shipment_id",
+      "source": "table:shipments",
+      "target": "column:shipments.shipment_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "shipments",
+      "column_name": "order_id",
+      "source": "table:shipments",
+      "target": "column:shipments.order_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "shipments",
+      "column_name": "shipping_address_id",
+      "source": "table:shipments",
+      "target": "column:shipments.shipping_address_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "shipments",
+      "column_name": "carrier",
+      "source": "table:shipments",
+      "target": "column:shipments.carrier",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "shipments",
+      "column_name": "tracking_number",
+      "source": "table:shipments",
+      "target": "column:shipments.tracking_number",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "shipments",
+      "column_name": "shipment_status",
+      "source": "table:shipments",
+      "target": "column:shipments.shipment_status",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "shipments",
+      "column_name": "shipped_at",
+      "source": "table:shipments",
+      "target": "column:shipments.shipped_at",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "shipments",
+      "column_name": "delivered_at",
+      "source": "table:shipments",
+      "target": "column:shipments.delivered_at",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "REFERENCES",
+      "source_table": "shipments",
+      "source_column": "order_id",
+      "referenced_table": "orders",
+      "referenced_column": "order_id",
+      "on_update": "NO ACTION",
+      "on_delete": "CASCADE",
+      "description": "The shipments table's order_id column references the orders table's order_id column, associating each shipment with the order it fulfills.",
+      "source": "column:shipments.order_id",
+      "target": "column:orders.order_id",
+      "key": "REFERENCES:shipments.order_id->orders.order_id:1"
+    },
+    {
+      "edge_type": "REFERENCES",
+      "source_table": "shipments",
+      "source_column": "shipping_address_id",
+      "referenced_table": "addresses",
+      "referenced_column": "address_id",
+      "on_update": "NO ACTION",
+      "on_delete": "RESTRICT",
+      "description": "The shipments table's shipping_address_id column references the addresses table's address_id column, linking each shipment to its delivery address.",
+      "source": "column:shipments.shipping_address_id",
+      "target": "column:addresses.address_id",
+      "key": "REFERENCES:shipments.shipping_address_id->addresses.address_id:0"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "suppliers",
+      "column_name": "supplier_id",
+      "source": "table:suppliers",
+      "target": "column:suppliers.supplier_id",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "suppliers",
+      "column_name": "company_name",
+      "source": "table:suppliers",
+      "target": "column:suppliers.company_name",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "suppliers",
+      "column_name": "contact_name",
+      "source": "table:suppliers",
+      "target": "column:suppliers.contact_name",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "suppliers",
+      "column_name": "contact_email",
+      "source": "table:suppliers",
+      "target": "column:suppliers.contact_email",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "suppliers",
+      "column_name": "phone",
+      "source": "table:suppliers",
+      "target": "column:suppliers.phone",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "suppliers",
+      "column_name": "country",
+      "source": "table:suppliers",
+      "target": "column:suppliers.country",
+      "key": "HAS_COLUMN"
+    },
+    {
+      "edge_type": "HAS_COLUMN",
+      "table_name": "suppliers",
+      "column_name": "rating",
+      "source": "table:suppliers",
+      "target": "column:suppliers.rating",
+      "key": "HAS_COLUMN"
+    }
+  ]
+}

@@ -1,0 +1,64 @@
+table_name: cart_items
+table_description: The cart_items table records individual products added to a customer's shopping cart,
+  including quantity and timestamp.
+primary_keys:
+- cart_item_id
+columns:
+- name: cart_item_id
+  type: INTEGER
+  not_null: false
+  default_value: null
+  is_primary_key: true
+  description: Unique identifier for the cart item record; serves as the primary key and may be NULL until
+    assigned.
+- name: cart_id
+  type: INTEGER
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: Identifier linking the item to its parent cart; must reference an existing cart and cannot
+    be NULL.
+- name: product_id
+  type: INTEGER
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: Identifier of the product added to the cart; must reference an existing product and cannot
+    be NULL.
+- name: quantity
+  type: INTEGER
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: Number of units of the product in this cart item; cannot be NULL.
+- name: added_at
+  type: TEXT
+  not_null: true
+  default_value: datetime('now')
+  is_primary_key: false
+  description: Timestamp when the product was added to the cart, defaulting to the current time; cannot
+    be NULL.
+foreign_keys:
+- column: product_id
+  referenced_table: products
+  referenced_column: product_id
+  on_update: NO ACTION
+  on_delete: CASCADE
+- column: cart_id
+  referenced_table: carts
+  referenced_column: cart_id
+  on_update: NO ACTION
+  on_delete: CASCADE
+relationships:
+- source_table: cart_items
+  source_column: product_id
+  referenced_table: products
+  referenced_column: product_id
+  description: In cart_items, the product_id column references products.product_id, linking each cart
+    item to its product.
+- source_table: cart_items
+  source_column: cart_id
+  referenced_table: carts
+  referenced_column: cart_id
+  description: In cart_items, the cart_id column references carts.cart_id, linking each cart item to its
+    cart.

@@ -1,0 +1,187 @@
+"""Pydantic request and response schemas for the FastAPI RAG API."""
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+
+class HealthComponentStatus(BaseModel):
+    status: Literal["ok", "error"]
+    details: str
+
+
+class HealthResponse(BaseModel):
+    status: Literal["healthy", "degraded"]
+    postgresql: HealthComponentStatus
+    neo4j: HealthComponentStatus
+    neo4j_vector_index: HealthComponentStatus
+    groq: HealthComponentStatus
+
+
+class RetrievedColumnOut(BaseModel):
+    column_name: str
+    data_type: str
+    description: str
+    is_primary_key: bool
+    is_foreign_key: bool
+    not_null: bool = False
+    default_value: str = ""
+    similarity_score: float = 0.0
+    selection_reason: str
+
+
+class RetrievedTableOut(BaseModel):
+    table_name: str
+    description: str
+    primary_keys: list[str]
+    score: float
+    selection_reason: str
+    is_seed: bool
+    is_join_bridge: bool
+    columns: list[RetrievedColumnOut]
+
+
+class RetrievedRelationshipOut(BaseModel):
+    id: str
+    source_table: str
+    source_column: str
+    referenced_table: str
+    referenced_column: str
+    on_update: str
+    on_delete: str
+    description: str
+    selection_reason: str
+
+
+class SemanticHitOut(BaseModel):
+    doc_id: str
+    document_type: str
+    table_name: str
+    column_name: str | None = None
+    similarity: float
+    description: str
+
+
+class RetrieveRequest(BaseModel):
+    question: str = Field(..., min_length=1, max_length=1000)
+    top_k: int | None = Field(default=None, ge=1, le=30)
+    max_tables: int | None = Field(default=None, ge=1, le=50)
+    expand_neighbors: bool = True
+
+
+class RetrieveResponse(BaseModel):
+    question: str
+    tables: list[RetrievedTableOut]
+    relationships: list[RetrievedRelationshipOut]
+    semantic_hits: list[SemanticHitOut]
+    prompt_context: str
+    duration_ms: float
+
+
+class ChatHistoryMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(..., min_length=1, max_length=2000)
+
+
+class ChatRequest(BaseModel):
+    question: str = Field(..., min_length=1, max_length=1000)
+    thread_id: str | None = None
+    history: list[ChatHistoryMessage] = Field(default_factory=list)
+    top_k: int | None = Field(default=None, ge=1, le=30)
+    client_request_id: str | None = Field(default=None, max_length=128)
+
+
+class QueryResultsOut(BaseModel):
+    columns: list[str] = Field(default_factory=list)
+    rows: list[dict[str, Any]] = Field(default_factory=list)
+    row_count: int = 0
+    truncated: bool = False
+
+
+class ChatResponse(BaseModel):
+    question: str
+    thread_id: str | None = None
+    answerable: bool
+    answer: str
+    generated_sql: str | None = None
+    sql_explanation: str | None = None
+    retrieved_tables: list[RetrievedTableOut] = Field(default_factory=list)
+    relevant_relationships: list[RetrievedRelationshipOut] = Field(default_factory=list)
+    query_results: QueryResultsOut = Field(default_factory=QueryResultsOut)
+    citations: list[dict[str, Any]] = Field(default_factory=list)
+    timings: dict[str, float] = Field(default_factory=dict)
+    execution_duration_ms: float = 0.0
+    sql_duration_ms: float = 0.0
+    error: str | None = None
+
+
+class ThreadCreateRequest(BaseModel):
+    title: str | None = Field(default=None, max_length=120)
+
+
+class ThreadOut(BaseModel):
+    thread_id: str
+    title: str
+    created_at: str
+    updated_at: str
+    message_count: int = 0
+
+
+class ThreadListResponse(BaseModel):
+    threads: list[ThreadOut]
+
+
+class ThreadMessageOut(BaseModel):
+    message_id: str
+    thread_id: str
+    role: Literal["user", "assistant"]
+    content: str
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    created_at: str
+
+
+class ThreadMessagesResponse(BaseModel):
+    thread: ThreadOut
+    messages: list[ThreadMessageOut]
+
+
+class DeleteThreadResponse(BaseModel):
+    deleted: bool
+    thread_id: str
+
+
+class GraphNodeOut(BaseModel):
+    id: str
+    node_type: Literal["table", "column"]
+    label: str
+    table_name: str
+    column_name: str | None = None
+    data_type: str | None = None
+    description: str = ""
+    primary_keys: str | None = None
+    is_primary_key: bool = False
+    is_foreign_key: bool = False
+    not_null: bool = False
+
+
+class GraphEdgeOut(BaseModel):
+    id: str
+    edge_type: Literal["HAS_COLUMN", "REFERENCES"]
+    source: str
+    target: str
+    source_table: str
+    source_column: str
+    referenced_table: str | None = None
+    referenced_column: str | None = None
+    on_delete: str | None = None
+    description: str = ""
+
+
+class GraphResponse(BaseModel):
+    database: str
+    table_count: int
+    column_count: int
+    has_column_count: int
+    references_count: int
+    nodes: list[GraphNodeOut]
+    edges: list[GraphEdgeOut]

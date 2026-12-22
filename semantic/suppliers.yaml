@@ -1,0 +1,50 @@
+table_name: suppliers
+table_description: The suppliers table stores information about vendors that provide products to the e-commerce
+  platform, including contact details and performance rating.
+primary_keys:
+- supplier_id
+columns:
+- name: supplier_id
+  type: INTEGER
+  not_null: false
+  default_value: null
+  is_primary_key: true
+  description: Primary key, integer, unique identifier for each supplier.
+- name: company_name
+  type: TEXT
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: Text, not null, name of the supplier company.
+- name: contact_name
+  type: TEXT
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: Text, not null, name of the primary contact person.
+- name: contact_email
+  type: TEXT
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: Text, not null, email address of the contact person.
+- name: phone
+  type: TEXT
+  not_null: false
+  default_value: null
+  is_primary_key: false
+  description: Text, optional, phone number of the supplier.
+- name: country
+  type: TEXT
+  not_null: true
+  default_value: null
+  is_primary_key: false
+  description: Text, not null, country where the supplier is located.
+- name: rating
+  type: REAL
+  not_null: false
+  default_value: null
+  is_primary_key: false
+  description: Real, optional, performance rating of the supplier.
+foreign_keys: []
+relationships: []
