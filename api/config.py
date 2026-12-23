@@ -1,8 +1,10 @@
 """Environment-backed FastAPI configuration without hardcoded secrets."""
 
+import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 
@@ -13,6 +15,48 @@ from embeddings.neo4j_vector_store import (
     DEFAULT_COLUMN_VECTOR_INDEX,
     DEFAULT_TABLE_VECTOR_INDEX,
 )
+
+DEFAULT_CORS_ORIGINS: tuple[str, ...] = (
+    "https://ecommerce-kg-rag-hb7j.vercel.app",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+)
+
+
+def parse_cors_origins(raw_value: str | None) -> list[str]:
+    """Parse CORS_ORIGINS safely (comma-separated or JSON array), normalizing schemes and stripping wildcards."""
+    if not raw_value or not raw_value.strip():
+        return []
+
+    cleaned = raw_value.strip()
+    candidates: list[str]
+    if cleaned.startswith("["):
+        try:
+            loaded = json.loads(cleaned)
+            if isinstance(loaded, list):
+                candidates = [str(item) for item in loaded]
+            else:
+                candidates = cleaned.split(",")
+        except json.JSONDecodeError:
+            candidates = cleaned.split(",")
+    else:
+        candidates = cleaned.split(",")
+
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for item in candidates:
+        origin = item.strip().strip('"').strip("'").strip().rstrip("/")
+        if not origin or origin == "*":
+            continue
+        parsed = urlparse(origin)
+        if parsed.scheme in ("http", "https") and parsed.netloc:
+            canonical = f"{parsed.scheme.lower()}://{parsed.netloc.lower()}"
+            if canonical not in seen:
+                seen.add(canonical)
+                normalized.append(canonical)
+    return normalized
 
 
 @dataclass(frozen=True)
@@ -37,11 +81,10 @@ def load_settings(env_path: Path | str | None = None) -> AppSettings:
     if target_env.exists():
         load_dotenv(target_env, override=False)
 
-    raw_origins = os.environ.get(
-        "CORS_ORIGINS",
-        "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000",
-    )
-    cors_origins = [origin.strip() for origin in raw_origins.split(",") if origin.strip()]
+    env_cors = os.environ.get("CORS_ORIGINS", "")
+    cors_origins = parse_cors_origins(env_cors)
+    if not cors_origins:
+        cors_origins = list(DEFAULT_CORS_ORIGINS)
 
     return AppSettings(
         cors_origins=cors_origins,

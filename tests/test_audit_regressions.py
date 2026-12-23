@@ -274,11 +274,94 @@ class FrontendAndDeploymentAuditTests(unittest.TestCase):
         self.assertEqual(env_map["COOKIE_SECURE"]["value"], "true")
         self.assertEqual(env_map["APP_ENV"]["value"], "production")
         self.assertEqual(env_map["POSTGRES_SSLMODE"]["value"], "require")
+        self.assertEqual(env_map["CORS_ORIGINS"]["value"], "https://ecommerce-kg-rag-hb7j.vercel.app")
 
         vercel_cfg = json.loads((PROJECT_ROOT / "frontend" / "vercel.json").read_text(encoding="utf-8"))
         self.assertEqual(vercel_cfg["outputDirectory"], "dist")
         self.assertEqual(vercel_cfg["buildCommand"], "npm run build")
         self.assertEqual(vercel_cfg["rewrites"][0]["destination"], "/index.html")
+
+    def test_production_cors_preflight_routes_errors_and_cookies(self) -> None:
+        from api.config import load_settings, parse_cors_origins
+
+        vercel_origin = "https://ecommerce-kg-rag-hb7j.vercel.app"
+        self.assertEqual(
+            parse_cors_origins(f'"{vercel_origin}/", *, http://localhost:5173/'),
+            [vercel_origin, "http://localhost:5173"],
+        )
+        self.assertEqual(
+            parse_cors_origins(f'["{vercel_origin}/"]'),
+            [vercel_origin],
+        )
+
+        with patch.dict(
+            os.environ,
+            {
+                "APP_ENV": "production",
+                "COOKIE_SECRET": "prod-secret-for-cors-test",
+                "CORS_ORIGINS": f"{vercel_origin}/",
+            },
+            clear=False,
+        ):
+            prod_settings = load_settings(env_path=Path("nonexistent.env"))
+            self.assertEqual(prod_settings.cors_origins, [vercel_origin])
+            prod_cookies = load_cookie_settings()
+            self.assertTrue(prod_cookies.secure)
+            self.assertEqual(prod_cookies.samesite, "none")
+
+        svc = EcommerceRAGService(
+            settings=prod_settings,
+            conversation_store=InMemoryConversationStore(),
+            checkpointer=InMemorySaver(),
+        )
+        svc.check_health = lambda: (_ for _ in ()).throw(RuntimeError("boom"))  # simulate unhandled 500
+        app = create_app(
+            settings=prod_settings,
+            service=svc,
+            cookie_settings=prod_cookies,
+        )
+        client = TestClient(app, raise_server_exceptions=False)
+
+        # Preflight OPTIONS for /api/threads and /api/health
+        for path in ("/api/health", "/api/threads", "/api/chat"):
+            opt = client.options(
+                path,
+                headers={
+                    "Origin": vercel_origin,
+                    "Access-Control-Request-Method": "POST",
+                    "Access-Control-Request-Headers": "content-type",
+                },
+            )
+            self.assertEqual(opt.status_code, 200)
+            self.assertEqual(opt.headers.get("access-control-allow-origin"), vercel_origin)
+            self.assertEqual(opt.headers.get("access-control-allow-credentials"), "true")
+
+        # GET /api/threads issues production Secure + SameSite=none HttpOnly cookie with CORS headers
+        threads_res = client.get("/api/threads", headers={"Origin": vercel_origin})
+        self.assertEqual(threads_res.status_code, 200)
+        self.assertEqual(threads_res.headers.get("access-control-allow-origin"), vercel_origin)
+        self.assertEqual(threads_res.headers.get("access-control-allow-credentials"), "true")
+        cookie_hdr = threads_res.headers.get("set-cookie", "")
+        self.assertIn("HttpOnly", cookie_hdr)
+        self.assertIn("Secure", cookie_hdr)
+        self.assertIn("samesite=none", cookie_hdr.lower())
+
+        # Error responses (404 and unhandled 500) still carry exact CORS headers for Vercel
+        err_404 = client.get("/api/threads/missing-id/messages", headers={"Origin": vercel_origin})
+        self.assertEqual(err_404.status_code, 404)
+        self.assertEqual(err_404.headers.get("access-control-allow-origin"), vercel_origin)
+
+        err_500 = client.get("/api/health", headers={"Origin": vercel_origin})
+        self.assertEqual(err_500.status_code, 500)
+        self.assertEqual(err_500.headers.get("access-control-allow-origin"), vercel_origin)
+        self.assertEqual(err_500.headers.get("access-control-allow-credentials"), "true")
+
+        # Untrusted origin gets no ACAO header and is blocked by CSRF check on mutating requests
+        bad_get = client.get("/api/threads", headers={"Origin": "https://evil.example"})
+        self.assertIsNone(bad_get.headers.get("access-control-allow-origin"))
+        bad_post = client.post("/api/threads", json={}, headers={"Origin": "https://evil.example"})
+        self.assertEqual(bad_post.status_code, 403)
+        svc.close()
 
 
 if __name__ == "__main__":

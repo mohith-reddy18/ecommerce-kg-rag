@@ -88,7 +88,7 @@ def create_app(
         CORSMiddleware,
         allow_origins=allowed_origins,
         allow_credentials=True,
-        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["*"],
     )
 
@@ -133,11 +133,17 @@ def create_app(
 
     @fastapi_app.exception_handler(Exception)
     async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
-        del request
         logger.error("Unhandled backend error: %s", type(exc).__name__)
+        headers: dict[str, str] = {}
+        req_origin = (request.headers.get("origin") or "").strip().rstrip("/").lower()
+        if req_origin and req_origin in allowed_origin_set:
+            headers["Access-Control-Allow-Origin"] = request.headers["origin"].strip()
+            headers["Access-Control-Allow-Credentials"] = "true"
+            headers["Vary"] = "Origin"
         return JSONResponse(
             status_code=500,
             content={"detail": "An internal server error occurred. Check backend logs for details."},
+            headers=headers,
         )
 
     @fastapi_app.get("/api/health", response_model=HealthResponse, tags=["System"])
