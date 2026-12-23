@@ -1,0 +1,8 @@
+id: cart_conversion
+name: cart_conversion
+description: Active shopping cart demand, units in carts, and product interest.
+instructions: |
+  Aggregate cart_items.quantity per product or cart status to quantify open demand.
+  Avoid exposing personal customer emails or phones; focus on product-level demand and cart status.
+  Present top demanded items clearly.
+

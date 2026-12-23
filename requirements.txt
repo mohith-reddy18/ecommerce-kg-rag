@@ -11,6 +11,7 @@ neo4j
 fastapi
 uvicorn
 sqlparse
+sqlglot
 psycopg[binary]
 psycopg_pool
 langchain-core

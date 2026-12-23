@@ -1,0 +1,8 @@
+id: order_fulfillment
+name: order_fulfillment
+description: Order lifecycle, shipping carrier, tracking, and delivery status.
+instructions: |
+  Use LEFT JOIN for shipments so pending or unshipped orders remain visible.
+  Distinguish orders.shipping_address_id from orders.billing_address_id explicitly.
+  Summarize status, carrier, tracking number, and delivery timing clearly.
+

@@ -1,0 +1,8 @@
+id: payment_reconciliation
+name: payment_reconciliation
+description: Payment method, status, transaction reference, and order-total matching.
+instructions: |
+  Use LEFT JOIN from orders to payments so unpaid or pending orders stay visible.
+  Compare payments.amount against orders.total_amount to flag any mismatch.
+  Keep answers precise on statuses, methods, and exact amounts.
+

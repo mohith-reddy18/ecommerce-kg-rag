@@ -23,6 +23,14 @@ class RAGState(TypedDict, total=False):
     session_id: str
     conversation_history: list[dict[str, str]]
 
+    # Persona & tool-loaded skills
+    persona: str
+    persona_name: str
+    persona_description: str
+    loaded_skills: list[str]
+    loaded_skill_instructions: str
+    skill_tool_calls: list[dict[str, Any]]
+
     # Retrieval context
     retrieved_context: str
     retrieved_tables: list[dict[str, Any]]
@@ -58,6 +66,9 @@ def build_initial_turn_state(
     thread_id: str,
     session_id: str,
     conversation_history: list[dict[str, str]] | None = None,
+    persona: str = "admin",
+    persona_name: str = "Admin",
+    persona_description: str = "",
 ) -> RAGState:
     """Reset all per-turn fields explicitly so checkpointed state never leaks between turns."""
     return RAGState(
@@ -65,6 +76,12 @@ def build_initial_turn_state(
         thread_id=thread_id,
         session_id=session_id,
         conversation_history=list(conversation_history or []),
+        persona=persona,
+        persona_name=persona_name,
+        persona_description=persona_description,
+        loaded_skills=[],
+        loaded_skill_instructions="",
+        skill_tool_calls=[],
         retrieved_context="",
         retrieved_tables=[],
         relevant_relationships=[],

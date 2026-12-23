@@ -88,7 +88,30 @@ class ChatRequest(BaseModel):
     thread_id: str | None = None
     history: list[ChatHistoryMessage] = Field(default_factory=list)
     top_k: int | None = Field(default=None, ge=1, le=30)
+    persona: str | None = Field(default=None, max_length=64)
     client_request_id: str | None = Field(default=None, max_length=128)
+
+
+class PersonaSkillOut(BaseModel):
+    name: str
+    description: str
+
+
+class PersonaOut(BaseModel):
+    id: str
+    name: str
+    description: str
+    icon: str
+    allowed_tables: list[str] = Field(default_factory=list)
+    blocked_columns: list[str] = Field(default_factory=list)
+    skills: list[PersonaSkillOut] = Field(default_factory=list)
+    skill_count: int = 0
+    is_default: bool = False
+
+
+class PersonasResponse(BaseModel):
+    personas: list[PersonaOut]
+    default_persona_id: str
 
 
 class QueryResultsOut(BaseModel):
@@ -109,6 +132,10 @@ class ChatResponse(BaseModel):
     relevant_relationships: list[RetrievedRelationshipOut] = Field(default_factory=list)
     query_results: QueryResultsOut = Field(default_factory=QueryResultsOut)
     citations: list[dict[str, Any]] = Field(default_factory=list)
+    persona: str = "admin"
+    persona_name: str = "Admin"
+    loaded_skills: list[str] = Field(default_factory=list)
+    skill_tool_calls: list[dict[str, Any]] = Field(default_factory=list)
     timings: dict[str, float] = Field(default_factory=dict)
     execution_duration_ms: float = 0.0
     sql_duration_ms: float = 0.0

@@ -303,24 +303,42 @@ class HybridRetriever:
         top_k: int = 8,
         max_tables: int = 9,
         expand_neighbors: bool = True,
+        allowed_tables: set[str] | frozenset[str] | None = None,
+        blocked_columns: set[str] | frozenset[str] | None = None,
     ) -> RetrievalResult:
         """Retrieve relevant schema context via Table/Column vector indexes and Neo4j graph traversal."""
         cleaned_question = (question or "").strip()
         if not cleaned_question:
             raise RetrievalError("Question cannot be empty.")
 
+        allowed_lower = (
+            {str(t).strip().lower() for t in allowed_tables if str(t).strip()}
+            if allowed_tables is not None
+            else None
+        )
+        blocked_cols_lower = (
+            {str(c).strip().lower() for c in blocked_columns if str(c).strip()}
+            if blocked_columns
+            else set()
+        )
+
         embedder = self._get_embedder()
         vector_store = self._get_vector_store()
 
         query_vector = embedder.embed_texts([cleaned_question])[0]
         try:
+            vec_k = max(4, top_k // 2 + 1)
+            if allowed_lower is not None:
+                # Over-fetch slightly so role filtering doesn't starve permitted tables.
+                vec_k = max(vec_k, len(allowed_lower))
+            col_k = max(top_k, len(allowed_lower) * 2) if allowed_lower is not None else top_k
             table_rows = vector_store.query_similar_tables(
                 query_vector,
-                top_k=max(4, top_k // 2 + 1),
+                top_k=vec_k,
             )
             col_rows = vector_store.query_similar_columns(
                 query_vector,
-                top_k=top_k,
+                top_k=col_k,
             )
         except Neo4jVectorStoreError as exc:
             raise RetrievalError(str(exc)) from exc
@@ -331,13 +349,34 @@ class HybridRetriever:
             if existing is None or hit.similarity > existing.similarity:
                 merged_hits_by_id[hit.doc_id] = hit
 
-        semantic_hits = sorted(
+        all_semantic_hits = sorted(
             merged_hits_by_id.values(),
             key=lambda h: h.similarity,
             reverse=True,
         )
-        if not semantic_hits:
+        if not all_semantic_hits:
             raise RetrievalError("No embedded Table or Column nodes found in Neo4j vector indexes.")
+
+        if allowed_lower is not None:
+            semantic_hits = [
+                h
+                for h in all_semantic_hits
+                if h.table_name.lower() in allowed_lower
+                and (
+                    not h.column_name
+                    or f"{h.table_name.lower()}.{h.column_name.lower()}" not in blocked_cols_lower
+                )
+            ]
+            if not semantic_hits:
+                return RetrievalResult(
+                    question=cleaned_question,
+                    tables=[],
+                    relationships=[],
+                    semantic_hits=[],
+                    prompt_context="",
+                )
+        else:
+            semantic_hits = all_semantic_hits
 
         # Aggregate best semantic score and explanation per table and per column.
         table_scores: dict[str, float] = {}
@@ -383,6 +422,7 @@ class HybridRetriever:
                 expand_neighbors=expand_neighbors,
                 min_seed_similarity=self._min_seed_similarity,
                 seed_score_ratio=self._seed_score_ratio,
+                allowed_tables=allowed_lower,
             )
         else:
             with Neo4jConnectionManager() as conn:
@@ -394,6 +434,7 @@ class HybridRetriever:
                     expand_neighbors=expand_neighbors,
                     min_seed_similarity=self._min_seed_similarity,
                     seed_score_ratio=self._seed_score_ratio,
+                    allowed_tables=allowed_lower,
                 )
 
         bridge_reasons: dict[str, str] = graph_data["bridge_reasons"]
@@ -428,6 +469,8 @@ class HybridRetriever:
             for col_row in t_row.get("columns", []):
                 c_name = col_row.get("column_name")
                 if not c_name or c_name in seen_cols:
+                    continue
+                if f"{t_name.lower()}.{c_name.lower()}" in blocked_cols_lower:
                     continue
                 seen_cols.add(c_name)
                 col_key = (t_name, c_name)
@@ -542,6 +585,7 @@ class HybridRetriever:
         expand_neighbors: bool,
         min_seed_similarity: float = 0.22,
         seed_score_ratio: float = 0.58,
+        allowed_tables: set[str] | None = None,
     ) -> dict[str, Any]:
         # Adaptively filter seeds relative to the query's top similarity score (capped at 4 seeds)
         # instead of blindly pulling weakly scoring tail tables into Neo4j traversal.
@@ -569,6 +613,10 @@ class HybridRetriever:
             if pairs:
                 for rec in tx.run(FETCH_SHORTEST_JOIN_PATHS_CYPHER, pairs=pairs):
                     path_tables = list(rec["path_tables"] or [])
+                    if allowed_tables is not None and any(
+                        str(pt).lower() not in allowed_tables for pt in path_tables
+                    ):
+                        continue
                     for pt in path_tables:
                         if pt not in top_seeds:
                             bridge_tables.add(pt)
@@ -623,6 +671,8 @@ class HybridRetriever:
                 if len(essential) >= max_tables:
                     break
                 nbr = str(rec["neighbor_table"])
+                if allowed_tables is not None and nbr.lower() not in allowed_tables:
+                    continue
                 if nbr not in essential:
                     essential.append(nbr)
                     hop1_added.append(nbr)
@@ -645,6 +695,8 @@ class HybridRetriever:
                     excluded_tables=essential,
                 ):
                     parent = str(rec["parent_table"])
+                    if allowed_tables is not None and parent.lower() not in allowed_tables:
+                        continue
                     if parent not in essential:
                         essential.append(parent)
                         neighbor_reasons[parent] = (

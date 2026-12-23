@@ -1,0 +1,8 @@
+id: promotion_audit
+name: promotion_audit
+description: Coupon usage, discount applied, and promotional effectiveness.
+instructions: |
+  Join orders -> order_coupons -> coupons to measure discount_applied vs order total.
+  Remember integer 0/1 flags such as coupons.is_active are numeric, not booleans.
+  Summarize coupon code, usage count, and total savings concisely.
+

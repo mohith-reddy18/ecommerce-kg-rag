@@ -1,0 +1,23 @@
+id: inventory_ops
+name: Inventory/Ops
+description: Supply-chain and operations manager tracking stock levels, suppliers, shipments, and fulfillment.
+icon: package
+allowed_tables:
+  - categories
+  - products
+  - suppliers
+  - inventory
+  - orders
+  - order_items
+  - shipments
+  - carts
+  - cart_items
+blocked_columns:
+  - customers.email
+  - customers.phone
+skills:
+  - inventory_risk
+  - supplier_health
+  - order_fulfillment
+  - catalog_hierarchy
+

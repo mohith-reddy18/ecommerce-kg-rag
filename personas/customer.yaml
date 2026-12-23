@@ -1,0 +1,19 @@
+id: customer
+name: Customer
+description: Shopper assistant limited strictly to public catalog, product reviews, and active coupon offers.
+icon: shopping-bag
+allowed_tables:
+  - categories
+  - products
+  - reviews
+  - coupons
+blocked_columns:
+  - customers.email
+  - customers.phone
+  - suppliers.contact_email
+  - suppliers.phone
+skills:
+  - product_discovery
+  - review_summary
+  - active_offers
+

@@ -1,0 +1,7 @@
+id: review_summary
+name: review_summary
+description: Public product ratings, review counts, and shopper feedback highlights.
+instructions: |
+  Join products and reviews only; do not query customer contact info or private order tables.
+  Summarize average rating, review count, and key feedback themes in friendly language.
+

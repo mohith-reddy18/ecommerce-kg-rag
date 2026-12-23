@@ -1,0 +1,8 @@
+id: review_triage
+name: review_triage
+description: Verified-purchase feedback, low-rating alerts, and customer review sentiment.
+instructions: |
+  Remember reviews.is_verified_purchase is an integer (0 or 1), not a boolean.
+  Highlight lower ratings, titles, and comments when diagnosing product or service issues.
+  Present findings neutrally and empathetically.
+

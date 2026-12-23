@@ -235,6 +235,9 @@ class FastAPIEndToEndTests(unittest.TestCase):
             cls.checkpointer = InMemorySaver()
             validate_via_db = False
 
+        from types import SimpleNamespace
+        from personas_core.skill_selector import SkillSelectionResult
+
         cls.sql_gen = _ScriptedSQLGenerator()
         cls.service = EcommerceRAGService(
             retriever=_FakeRetriever(),
@@ -251,6 +254,7 @@ class FastAPIEndToEndTests(unittest.TestCase):
             pg_admin_pool=cls.pg_admin_pool,
             conversation_store=cls.conv_store,
             checkpointer=cls.checkpointer,
+            skill_selector=SimpleNamespace(select_skills=lambda **kw: SkillSelectionResult()),
         )
         cls.cookie_cfg = CookieSettings(
             cookie_name="rag_sid",

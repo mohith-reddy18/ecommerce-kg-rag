@@ -9,8 +9,15 @@ import uuid
 import weakref
 from typing import Any
 
+from api.auth import (
+    Principal,
+    authorize_persona,
+    get_authorized_personas,
+    resolve_request_principal,
+)
 from api.config import AppSettings, load_settings
 from api.memory_monitor import log_memory_stage
+from api.observability import log_event
 from api.schemas import (
     ChatRequest,
     ChatResponse,
@@ -18,6 +25,8 @@ from api.schemas import (
     GraphResponse,
     HealthComponentStatus,
     HealthResponse,
+    PersonaOut,
+    PersonasResponse,
     QueryResultsOut,
     RetrieveRequest,
     RetrieveResponse,
@@ -53,6 +62,8 @@ from persistence.conversation_store import (
     ThreadRecord,
 )
 from persistence.schema import APP_SCHEMA_NAME
+from personas_core.registry import PersonaRegistry, get_default_persona_registry
+from personas_core.skill_selector import RoleSkillSelector
 from retrieval.hybrid_retriever import HybridRetriever, RetrievalResult
 from semantic_gen.groq_client import (
     GroqConfigError,
@@ -92,6 +103,8 @@ class EcommerceRAGService:
         pg_admin_pool: PostgresPoolManager | None = None,
         conversation_store: ConversationRepository | None = None,
         checkpointer: Any | None = None,
+        persona_registry: PersonaRegistry | None = None,
+        skill_selector: RoleSkillSelector | None = None,
     ) -> None:
         self.settings = settings or load_settings()
         self._neo4j_conn = neo4j_conn
@@ -114,6 +127,8 @@ class EcommerceRAGService:
         self._answer_generator = answer_generator
         self._sql_validator = sql_validator
         self._sql_executor = sql_executor
+        self._persona_registry = persona_registry
+        self._skill_selector = skill_selector
         self._component_lock = threading.Lock()
         self._thread_locks_guard = threading.Lock()
         self._thread_locks: weakref.WeakValueDictionary[str, threading.Lock] = (
@@ -187,11 +202,43 @@ class EcommerceRAGService:
                 get_sql_validator=self._get_sql_validator,
                 get_sql_executor=self._get_sql_executor,
                 get_answer_generator=self._get_answer_generator,
+                get_skill_selector=self._get_skill_selector,
+                get_persona_registry=self._get_persona_registry,
                 retrieval_top_k=self.settings.retrieval_top_k,
                 retrieval_max_tables=self.settings.retrieval_max_tables,
                 checkpointer=cp,
             )
         return self._workflow
+
+    def _get_persona_registry(self) -> PersonaRegistry:
+        with self._component_lock:
+            if self._persona_registry is None:
+                self._persona_registry = get_default_persona_registry()
+            return self._persona_registry
+
+    def _get_skill_selector(self) -> RoleSkillSelector:
+        with self._component_lock:
+            if self._skill_selector is None:
+                self._skill_selector = RoleSkillSelector(registry=self._get_persona_registry())
+            return self._skill_selector
+
+    def list_personas(self, principal: Principal | None = None) -> PersonasResponse:
+        registry = self._get_persona_registry()
+        active_principal = principal or resolve_request_principal("anonymous", registry)
+        authorized_list = get_authorized_personas(active_principal, registry)
+        items = [
+            PersonaOut(
+                **p.to_public_dict(
+                    is_default=(p.id == active_principal.default_persona_id),
+                    skill_items=registry.get_role_skills_index(p.id),
+                )
+            )
+            for p in authorized_list
+        ]
+        return PersonasResponse(
+            personas=items,
+            default_persona_id=active_principal.default_persona_id,
+        )
 
     def _reset_owned_pg_readonly(self) -> None:
         if self._owns_pg_readonly and self._pg_readonly_pool is not None:
@@ -604,21 +651,48 @@ class EcommerceRAGService:
             edges=edges,
         )
 
-    def retrieve(self, request: RetrieveRequest) -> RetrieveResponse:
-        """Run Hybrid Retrieval for debugging and inspection."""
+    def retrieve(
+        self,
+        request: RetrieveRequest,
+        *,
+        principal: Principal | None = None,
+    ) -> RetrieveResponse:
+        """Run role-scoped Hybrid Retrieval for debugging and inspection."""
         start = time.monotonic()
+        registry = self._get_persona_registry()
+        active_principal = principal or resolve_request_principal("anonymous", registry)
+        active_persona = authorize_persona(active_principal, None, registry)
         retriever = self._get_retriever()
         try:
-            result: RetrievalResult = retriever.retrieve(
-                question=request.question,
-                top_k=request.top_k or self.settings.retrieval_top_k,
-                max_tables=request.max_tables or self.settings.retrieval_max_tables,
-                expand_neighbors=request.expand_neighbors,
-            )
+            try:
+                result: RetrievalResult = retriever.retrieve(
+                    question=request.question,
+                    top_k=request.top_k or self.settings.retrieval_top_k,
+                    max_tables=request.max_tables or self.settings.retrieval_max_tables,
+                    expand_neighbors=request.expand_neighbors,
+                    allowed_tables=active_persona.allowed_tables,
+                    blocked_columns=active_persona.blocked_columns,
+                )
+            except TypeError:
+                result = retriever.retrieve(
+                    question=request.question,
+                    top_k=request.top_k or self.settings.retrieval_top_k,
+                    max_tables=request.max_tables or self.settings.retrieval_max_tables,
+                    expand_neighbors=request.expand_neighbors,
+                )
         except Neo4jConnectionError:
             self._reset_owned_neo4j()
             raise
         elapsed_ms = (time.monotonic() - start) * 1000.0
+        log_event(
+            logger,
+            logging.INFO,
+            "retrieve.completed",
+            persona=active_persona.id,
+            table_count=len(result.tables),
+            rel_count=len(result.relationships),
+            duration_ms=round(elapsed_ms, 2),
+        )
         payload = result.to_dict()
         payload["duration_ms"] = round(elapsed_ms, 2)
         return RetrieveResponse(**payload)
@@ -628,12 +702,18 @@ class EcommerceRAGService:
         request: ChatRequest,
         *,
         session_id: str | None = None,
+        principal: Principal | None = None,
     ) -> ChatResponse:
         """Execute stateful LangGraph RAG workflow and persist turn messages cleanly."""
         pipeline_start = time.monotonic()
         log_memory_stage("chat.start")
         store = self._get_conversation_store()
         active_session_id = session_id or store.ensure_session(None)[0]
+
+        # 0. Authorize requested persona server-side (deny-by-default; never trust frontend IDs).
+        registry = self._get_persona_registry()
+        active_principal = principal or resolve_request_principal(active_session_id, registry)
+        active_persona = authorize_persona(active_principal, request.persona, registry)
 
         # 1. Resolve or create thread safely (verifying session ownership when thread_id is given).
         if request.thread_id:
@@ -674,6 +754,9 @@ class EcommerceRAGService:
                 thread_id=active_thread_id,
                 session_id=active_session_id,
                 conversation_history=effective_history,
+                persona=active_persona.id,
+                persona_name=active_persona.name,
+                persona_description=active_persona.description,
             )
             workflow = self._get_workflow()
             try:
@@ -713,6 +796,10 @@ class EcommerceRAGService:
                     truncated=bool(q_res_dict.get("truncated") or False),
                 ),
                 citations=list(final_state.get("citations") or []),
+                persona=str(final_state.get("persona") or active_persona.id),
+                persona_name=str(final_state.get("persona_name") or active_persona.name),
+                loaded_skills=list(final_state.get("loaded_skills") or []),
+                skill_tool_calls=list(final_state.get("skill_tool_calls") or []),
                 timings=timings,
                 execution_duration_ms=total_ms,
                 sql_duration_ms=sql_exec_ms,
@@ -727,6 +814,22 @@ class EcommerceRAGService:
                 assistant_content=response_obj.answer,
                 assistant_metadata=response_obj.model_dump(),
                 client_request_id=request.client_request_id,
+            )
+            log_event(
+                logger,
+                logging.INFO,
+                "chat.completed",
+                thread_id=active_thread_id,
+                persona=response_obj.persona,
+                loaded_skills=response_obj.loaded_skills,
+                tool_call_count=len(response_obj.skill_tool_calls),
+                answerable=response_obj.answerable,
+                retrieval_ms=timings.get("retrieval_ms"),
+                skill_select_ms=timings.get("skill_select_ms"),
+                sql_gen_ms=timings.get("sql_gen_ms"),
+                sql_exec_ms=timings.get("sql_exec_ms"),
+                answer_ms=timings.get("answer_ms"),
+                total_ms=total_ms,
             )
             log_memory_stage("chat.end", extra=f"thread={active_thread_id}")
             return response_obj

@@ -58,6 +58,10 @@ export async function fetchHealth() {
   return requestJson("/api/health", { method: "GET" }, "Health check");
 }
 
+export async function fetchPersonas() {
+  return requestJson("/api/personas", { method: "GET" }, "Load personas");
+}
+
 export async function fetchKnowledgeGraph() {
   return requestJson("/api/graph", { method: "GET" }, "Knowledge Graph load");
 }
@@ -119,6 +123,9 @@ export async function sendChatQuestion(questionOrPayload, history = []) {
   }
   if (payload.clientRequestId) {
     body.client_request_id = payload.clientRequestId;
+  }
+  if (payload.persona) {
+    body.persona = payload.persona;
   }
 
   return requestJson(

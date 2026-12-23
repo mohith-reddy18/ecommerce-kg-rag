@@ -1,5 +1,5 @@
 import React, { useMemo } from "react";
-import { AlertCircle, BookOpen, Clock, Database, GitBranch, Info, Table2, Terminal } from "lucide-react";
+import { AlertCircle, BookOpen, Clock, Database, GitBranch, Info, Sparkles, Table2, Terminal, User } from "lucide-react";
 import { buildResponseCitations } from "../utils/querySubgraph.js";
 
 function formatColumnPreview(columns) {
@@ -15,10 +15,14 @@ function formatColumnPreview(columns) {
 
 export default function ChatMessage({ message, isSelected, onViewCitations }) {
   if (message.role === "user") {
+    const userRoleName = message.data?.persona_name;
     return (
       <div className="msg-row msg-row-user">
         <div className="msg-bubble msg-user">
-          <div className="msg-role">You</div>
+          <div className="msg-user-header">
+            <div className="msg-role">You</div>
+            {userRoleName && <span className="user-persona-tag">{userRoleName}</span>}
+          </div>
           <p className="msg-text">{message.content}</p>
         </div>
       </div>
@@ -46,7 +50,26 @@ export default function ChatMessage({ message, isSelected, onViewCitations }) {
     <div className="msg-row msg-row-assistant">
       <div className={`msg-bubble msg-assistant ${isSelected ? "msg-selected" : ""}`}>
         <div className="msg-header">
-          <span className="msg-role">Assistant</span>
+          <div className="msg-role-group">
+            <span className="msg-role">Assistant</span>
+            {data.persona_name && (
+              <span className="persona-badge" title={`Active role: ${data.persona_name}`}>
+                <User size={11} />
+                {data.persona_name}
+              </span>
+            )}
+            {Array.isArray(data.loaded_skills) &&
+              data.loaded_skills.map((skillName) => (
+                <span
+                  key={skillName}
+                  className="skill-badge"
+                  title="Skill loaded dynamically via tool call"
+                >
+                  <Sparkles size={10} />
+                  {skillName}
+                </span>
+              ))}
+          </div>
           <div className="msg-actions-row">
             {typeof data.execution_duration_ms === "number" && (
               <span className="meta-pill">

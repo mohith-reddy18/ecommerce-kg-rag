@@ -95,6 +95,9 @@ class BackendFailureAndValidationRegressionTests(unittest.TestCase):
                 del kwargs
                 raise GroqGenerationError("Simulated upstream Groq outage")
 
+        from types import SimpleNamespace
+        from personas_core.skill_selector import SkillSelectionResult
+
         store = InMemoryConversationStore()
         svc = EcommerceRAGService(
             retriever=_MiniRetriever(),
@@ -103,6 +106,7 @@ class BackendFailureAndValidationRegressionTests(unittest.TestCase):
             sql_executor=ReadOnlyPostgresExecutor(),
             conversation_store=store,
             checkpointer=InMemorySaver(),
+            skill_selector=SimpleNamespace(select_skills=lambda **kw: SkillSelectionResult()),
         )
         app = create_app(
             service=svc,
@@ -216,6 +220,9 @@ class BackendFailureAndValidationRegressionTests(unittest.TestCase):
             def generate_answer(self, **kwargs):
                 return AnswerGenerationResult(answer=f"Answer for: {kwargs['question']}")
 
+        from types import SimpleNamespace
+        from personas_core.skill_selector import SkillSelectionResult
+
         store = InMemoryConversationStore()
         conc_svc = EcommerceRAGService(
             retriever=_ConcurrentRetriever(),
@@ -225,6 +232,7 @@ class BackendFailureAndValidationRegressionTests(unittest.TestCase):
             sql_executor=_OkExec(),
             conversation_store=store,
             checkpointer=InMemorySaver(),
+            skill_selector=SimpleNamespace(select_skills=lambda **kw: SkillSelectionResult()),
         )
         sid, _ = store.ensure_session(None)
         thread = store.create_thread(sid, title="Concurrent Thread")

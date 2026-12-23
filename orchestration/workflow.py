@@ -44,6 +44,8 @@ class EcommerceRAGWorkflow:
         get_sql_validator: Any,
         get_sql_executor: Any,
         get_answer_generator: Any,
+        get_skill_selector: Any | None = None,
+        get_persona_registry: Any | None = None,
         retrieval_top_k: int = 8,
         retrieval_max_tables: int = 9,
         checkpointer: Any | None = None,
@@ -53,6 +55,8 @@ class EcommerceRAGWorkflow:
         self._get_sql_validator = get_sql_validator
         self._get_sql_executor = get_sql_executor
         self._get_answer_generator = get_answer_generator
+        self._get_skill_selector = get_skill_selector
+        self._get_persona_registry = get_persona_registry
         self._default_top_k = retrieval_top_k
         self._default_max_tables = retrieval_max_tables
         self._checkpointer = checkpointer
@@ -62,9 +66,18 @@ class EcommerceRAGWorkflow:
     def checkpointer(self) -> Any | None:
         return self._checkpointer
 
+    def _resolve_persona(self, state: RAGState) -> Any | None:
+        if self._get_persona_registry is None:
+            return None
+        registry = self._get_persona_registry()
+        if registry is None:
+            return None
+        return registry.get_persona(state.get("persona"))
+
     def _build_graph(self) -> StateGraph:
         builder = StateGraph(RAGState)
         builder.add_node("retrieve_context", self._node_retrieve_context)
+        builder.add_node("select_skills", self._node_select_skills)
         builder.add_node("expand_retrieval", self._node_expand_retrieval)
         builder.add_node("generate_sql", self._node_generate_sql)
         builder.add_node("validate_and_execute", self._node_validate_and_execute)
@@ -77,10 +90,11 @@ class EcommerceRAGWorkflow:
             "retrieve_context",
             self._route_after_retrieval,
             {
-                "sufficient": "generate_sql",
+                "sufficient": "select_skills",
                 "insufficient": "handle_unanswerable",
             },
         )
+        builder.add_edge("select_skills", "generate_sql")
         builder.add_conditional_edges(
             "generate_sql",
             self._route_after_sql_generation,
@@ -126,11 +140,23 @@ class EcommerceRAGWorkflow:
         retriever: HybridRetriever = self._get_retriever()
 
         top_k_val = int(state.get("timings", {}).get("top_k_override") or self._default_top_k)
-        retrieval = retriever.retrieve(
-            question=question,
-            top_k=top_k_val,
-            max_tables=self._default_max_tables,
-        )
+        persona_cfg = self._resolve_persona(state)
+        retrieve_kwargs: dict[str, Any] = {
+            "top_k": top_k_val,
+            "max_tables": self._default_max_tables,
+        }
+        if persona_cfg is not None:
+            retrieve_kwargs["allowed_tables"] = persona_cfg.allowed_tables
+            retrieve_kwargs["blocked_columns"] = persona_cfg.blocked_columns
+
+        try:
+            retrieval = retriever.retrieve(question=question, **retrieve_kwargs)
+        except TypeError:
+            retrieval = retriever.retrieve(
+                question=question,
+                top_k=top_k_val,
+                max_tables=self._default_max_tables,
+            )
 
         # Resolve context-dependent follow-ups when standalone semantic confidence is low.
         prev_user_q = next(
@@ -144,11 +170,14 @@ class EcommerceRAGWorkflow:
         top_sim = max((h.similarity for h in retrieval.semantic_hits), default=0.0)
         if prev_user_q and top_sim < 0.35:
             combined_q = f"{prev_user_q} — {question}".strip()
-            retrieval = retriever.retrieve(
-                question=combined_q,
-                top_k=top_k_val,
-                max_tables=self._default_max_tables,
-            )
+            try:
+                retrieval = retriever.retrieve(question=combined_q, **retrieve_kwargs)
+            except TypeError:
+                retrieval = retriever.retrieve(
+                    question=combined_q,
+                    top_k=top_k_val,
+                    max_tables=self._default_max_tables,
+                )
 
         r_dict = retrieval.to_dict()
         tables = r_dict["tables"]
@@ -176,8 +205,44 @@ class EcommerceRAGWorkflow:
             "unanswerable_reason": (
                 None
                 if sufficient
-                else "Insufficient schema context retrieved to answer this question."
+                else (
+                    f"Your current role ({persona_cfg.name}) does not have access to the data needed for this question."
+                    if persona_cfg is not None
+                    else "Insufficient schema context retrieved to answer this question."
+                )
             ),
+        }
+
+    def _node_select_skills(self, state: RAGState) -> dict[str, Any]:
+        persona_cfg = self._resolve_persona(state)
+        selector = self._get_skill_selector() if self._get_skill_selector is not None else None
+        if persona_cfg is None or selector is None:
+            return {
+                "loaded_skills": [],
+                "loaded_skill_instructions": "",
+                "skill_tool_calls": [],
+            }
+
+        t0 = time.monotonic()
+        sel_res = selector.select_skills(
+            persona=persona_cfg,
+            question=str(state["question"]),
+        )
+        elapsed_ms = (time.monotonic() - t0) * 1000.0
+        timings = dict(state.get("timings") or {})
+        timings["skill_select_ms"] = round(elapsed_ms, 2)
+        _log_mem(
+            "workflow.select_skills",
+            extra=f"role={persona_cfg.id}, loaded={len(sel_res.loaded_skills)}, calls={len(sel_res.tool_calls)}",
+        )
+        return {
+            "persona": persona_cfg.id,
+            "persona_name": persona_cfg.name,
+            "persona_description": persona_cfg.description,
+            "loaded_skills": list(sel_res.loaded_skills),
+            "loaded_skill_instructions": sel_res.loaded_instructions,
+            "skill_tool_calls": list(sel_res.tool_calls),
+            "timings": timings,
         }
 
     def _node_generate_sql(self, state: RAGState) -> dict[str, Any]:
@@ -187,12 +252,27 @@ class EcommerceRAGWorkflow:
         errors = state.get("validation_errors") or []
         feedback = errors[-1] if errors else None
 
-        res = sql_gen.generate_sql(
-            question=str(state["question"]),
-            retrieval_result=retrieval,
-            conversation_history=state.get("conversation_history") or [],
-            validation_feedback=feedback,
-        )
+        persona_cfg = self._resolve_persona(state)
+        sql_kwargs: dict[str, Any] = {
+            "question": str(state["question"]),
+            "retrieval_result": retrieval,
+            "conversation_history": state.get("conversation_history") or [],
+            "validation_feedback": feedback,
+        }
+        if persona_cfg is not None:
+            sql_kwargs["persona_name"] = persona_cfg.name
+            sql_kwargs["persona_description"] = persona_cfg.description
+            sql_kwargs["skill_instructions"] = state.get("loaded_skill_instructions") or ""
+
+        try:
+            res = sql_gen.generate_sql(**sql_kwargs)
+        except TypeError:
+            res = sql_gen.generate_sql(
+                question=str(state["question"]),
+                retrieval_result=retrieval,
+                conversation_history=state.get("conversation_history") or [],
+                validation_feedback=feedback,
+            )
 
         elapsed_ms = (time.monotonic() - t0) * 1000.0
         timings = dict(state.get("timings") or {})
@@ -224,12 +304,25 @@ class EcommerceRAGWorkflow:
         wider_top_k = max(top_k_val * 2, 16)
         wider_max_tables = max(self._default_max_tables * 2, len(existing_tables) + 4)
 
+        persona_cfg = self._resolve_persona(state)
+        expand_kwargs: dict[str, Any] = {
+            "question": expanded_query,
+            "top_k": wider_top_k,
+            "max_tables": wider_max_tables,
+        }
+        if persona_cfg is not None:
+            expand_kwargs["allowed_tables"] = persona_cfg.allowed_tables
+            expand_kwargs["blocked_columns"] = persona_cfg.blocked_columns
+
         retriever: HybridRetriever = self._get_retriever()
-        retrieval = retriever.retrieve(
-            question=expanded_query,
-            top_k=wider_top_k,
-            max_tables=wider_max_tables,
-        )
+        try:
+            retrieval = retriever.retrieve(**expand_kwargs)
+        except TypeError:
+            retrieval = retriever.retrieve(
+                question=expanded_query,
+                top_k=wider_top_k,
+                max_tables=wider_max_tables,
+            )
         r_dict = retrieval.to_dict()
         new_tables = r_dict["tables"]
         new_names = {str(t.get("table_name", "")) for t in new_tables}
@@ -270,8 +363,21 @@ class EcommerceRAGWorkflow:
         validator: SQLValidator = self._get_sql_validator()
         executor: ReadOnlyPostgresExecutor = self._get_sql_executor()
 
+        persona_cfg = self._resolve_persona(state)
         try:
-            validated = validator.validate(sql=raw_sql, parameters=params)
+            try:
+                if persona_cfg is not None:
+                    validated = validator.validate(
+                        sql=raw_sql,
+                        parameters=params,
+                        allowed_tables=persona_cfg.allowed_tables,
+                        blocked_columns=persona_cfg.blocked_columns,
+                        role_name=persona_cfg.name,
+                    )
+                else:
+                    validated = validator.validate(sql=raw_sql, parameters=params)
+            except TypeError:
+                validated = validator.validate(sql=raw_sql, parameters=params)
         except SQLValidationError as exc:
             logger.warning("Generated SQL failed validation: %s", exc)
             errors = list(state.get("validation_errors") or [])
@@ -348,18 +454,37 @@ class EcommerceRAGWorkflow:
         row_count = int(q_results.get("row_count") or 0)
         truncated = bool(q_results.get("truncated") or False)
 
+        persona_cfg = self._resolve_persona(state)
         answer_gen: GroqAnswerGenerator = self._get_answer_generator()
+        ans_kwargs: dict[str, Any] = {
+            "question": str(state["question"]),
+            "sql": sql_str,
+            "sql_explanation": str(state.get("sql_explanation") or ""),
+            "columns": columns,
+            "rows": rows,
+            "row_count": row_count,
+            "truncated": truncated,
+            "conversation_history": state.get("conversation_history") or [],
+        }
+        if persona_cfg is not None:
+            ans_kwargs["persona_name"] = persona_cfg.name
+            ans_kwargs["persona_description"] = persona_cfg.description
+            ans_kwargs["skill_instructions"] = state.get("loaded_skill_instructions") or ""
+
         try:
-            res = answer_gen.generate_answer(
-                question=str(state["question"]),
-                sql=sql_str,
-                sql_explanation=str(state.get("sql_explanation") or ""),
-                columns=columns,
-                rows=rows,
-                row_count=row_count,
-                truncated=truncated,
-                conversation_history=state.get("conversation_history") or [],
-            )
+            try:
+                res = answer_gen.generate_answer(**ans_kwargs)
+            except TypeError:
+                res = answer_gen.generate_answer(
+                    question=str(state["question"]),
+                    sql=sql_str,
+                    sql_explanation=str(state.get("sql_explanation") or ""),
+                    columns=columns,
+                    rows=rows,
+                    row_count=row_count,
+                    truncated=truncated,
+                    conversation_history=state.get("conversation_history") or [],
+                )
             answer_text = res.answer
         except (GroqConfigError, GroqGenerationError) as exc:
             logger.warning("Answer synthesis fallback due to Groq error: %s", exc)

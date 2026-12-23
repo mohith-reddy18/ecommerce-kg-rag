@@ -1,0 +1,8 @@
+id: inventory_risk
+name: inventory_risk
+description: Available stock, reorder thresholds, and warehouse restock urgency.
+instructions: |
+  Calculate available stock as (quantity_on_hand - reserved_quantity) and compare against reorder_level.
+  Include warehouse_location and supplier contact details when restock action is needed.
+  Highlight low-stock items first with clear restock priority.
+

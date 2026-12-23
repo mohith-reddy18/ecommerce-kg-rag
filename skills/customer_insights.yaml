@@ -1,0 +1,8 @@
+id: customer_insights
+name: customer_insights
+description: Customer lifetime spend, order frequency, and engagement metrics.
+instructions: |
+  Summarize orders, coupon discounts, carts, and reviews in separate CTEs before joining to customers.
+  Use LEFT JOIN so customers with zero carts, discounts, or reviews show 0 or N/A rather than disappearing.
+  Highlight top-value segments concisely.
+

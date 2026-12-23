@@ -1,13 +1,14 @@
 """Neo4j AuraDB connection management using the official Neo4j Python driver."""
 
 import os
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TypeVar
 
 from dotenv import dotenv_values
-from neo4j import Driver, GraphDatabase, ManagedTransaction
+from neo4j import Driver, GraphDatabase, ManagedTransaction, unit_of_work
 from neo4j.exceptions import AuthError, Neo4jError, ServiceUnavailable
 
 from db.connection import PROJECT_ROOT
@@ -149,8 +150,15 @@ class Neo4jConnectionManager:
         driver: Driver | Any | None = None,
         env_path: Path | str | None = None,
         verify_on_init: bool = True,
+        query_timeout_seconds: float | None = None,
     ) -> None:
         self.config = config or load_neo4j_config(env_path=env_path)
+        env_timeout = os.environ.get("NEO4J_QUERY_TIMEOUT_SECONDS")
+        self.query_timeout_seconds = (
+            float(query_timeout_seconds)
+            if query_timeout_seconds is not None
+            else (float(env_timeout) if env_timeout else 10.0)
+        )
         self._driver: Driver | Any | None = None
         self._owns_driver = driver is None
 
@@ -204,35 +212,43 @@ class Neo4jConnectionManager:
     def execute_write(
         self,
         work_fn: Callable[[ManagedTransaction], _T],
+        *,
+        timeout: float | None = None,
     ) -> _T:
-        """Execute a unit of write work inside a managed Neo4j transaction."""
+        """Execute a unit of write work inside a timeout-bounded managed Neo4j transaction."""
+        effective_timeout = max(0.5, float(timeout if timeout is not None else self.query_timeout_seconds))
+        wrapped = unit_of_work(timeout=effective_timeout)(work_fn)
         try:
             with self.driver.session(database=self.config.database) as session:
-                return session.execute_write(work_fn)
+                return session.execute_write(wrapped)
         except AuthError as exc:
             raise Neo4jConnectionError(
                 f"Neo4j authentication failed on database '{self.config.database}'."
             ) from exc
         except (ServiceUnavailable, Neo4jError) as exc:
             raise Neo4jConnectionError(
-                f"Neo4j write transaction failed on '{self.config.database}': {exc}"
+                f"Neo4j write transaction failed on '{self.config.database}': {type(exc).__name__}"
             ) from exc
 
     def execute_read(
         self,
         work_fn: Callable[[ManagedTransaction], _T],
+        *,
+        timeout: float | None = None,
     ) -> _T:
-        """Execute a unit of read work inside a managed Neo4j transaction."""
+        """Execute a unit of read work inside a timeout-bounded managed Neo4j transaction."""
+        effective_timeout = max(0.5, float(timeout if timeout is not None else self.query_timeout_seconds))
+        wrapped = unit_of_work(timeout=effective_timeout)(work_fn)
         try:
             with self.driver.session(database=self.config.database) as session:
-                return session.execute_read(work_fn)
+                return session.execute_read(wrapped)
         except AuthError as exc:
             raise Neo4jConnectionError(
                 f"Neo4j authentication failed on database '{self.config.database}'."
             ) from exc
         except (ServiceUnavailable, Neo4jError) as exc:
             raise Neo4jConnectionError(
-                f"Neo4j read transaction failed on '{self.config.database}': {exc}"
+                f"Neo4j read transaction failed on '{self.config.database}': {type(exc).__name__}"
             ) from exc
 
     def run_schema_statement(self, query: str) -> None:

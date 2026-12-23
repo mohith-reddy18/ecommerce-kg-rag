@@ -1,0 +1,8 @@
+id: revenue_analytics
+name: revenue_analytics
+description: Revenue, order volume, and category/supplier sales roll-ups.
+instructions: |
+  Compute line-level product revenue from order_items.line_total and order-level totals from orders.total_amount.
+  Pre-aggregate each independent child table before joining to avoid double-counting.
+  Present currency clearly and rank top contributors first.
+

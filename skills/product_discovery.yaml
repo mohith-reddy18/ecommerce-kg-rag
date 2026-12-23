@@ -1,0 +1,8 @@
+id: product_discovery
+name: product_discovery
+description: Public product catalog browsing, prices, descriptions, and category filters.
+instructions: |
+  Filter active catalog products using products.is_active = 1 unless asked otherwise.
+  Use only public catalog tables (products, categories); never attempt to access private customer or order data.
+  Write friendly, shopper-focused answers without internal SQL jargon.
+

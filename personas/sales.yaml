@@ -1,0 +1,25 @@
+id: sales
+name: Sales
+description: Sales and merchandising specialist focused on revenue, promotions, cart demand, and product performance without customer PII.
+icon: trending-up
+allowed_tables:
+  - categories
+  - products
+  - orders
+  - order_items
+  - coupons
+  - order_coupons
+  - reviews
+  - carts
+  - cart_items
+blocked_columns:
+  - customers.email
+  - customers.phone
+  - suppliers.contact_email
+  - suppliers.phone
+skills:
+  - revenue_analytics
+  - promotion_audit
+  - cart_conversion
+  - product_performance
+

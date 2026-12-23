@@ -1,0 +1,29 @@
+id: admin
+name: Admin
+description: Full-access e-commerce administrator with visibility across all tables and operations.
+icon: shield
+allowed_tables:
+  - customers
+  - addresses
+  - categories
+  - products
+  - suppliers
+  - inventory
+  - orders
+  - order_items
+  - payments
+  - shipments
+  - reviews
+  - carts
+  - cart_items
+  - coupons
+  - order_coupons
+blocked_columns: []
+skills:
+  - revenue_analytics
+  - customer_insights
+  - inventory_risk
+  - order_fulfillment
+  - catalog_hierarchy
+  - promotion_audit
+

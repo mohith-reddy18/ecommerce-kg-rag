@@ -10,13 +10,22 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from psycopg_pool import PoolTimeout
 
+from api.auth import (
+    PersonaAuthorizationError,
+    Principal,
+    get_authorized_personas,
+    resolve_request_principal,
+)
 from api.config import AppSettings, load_settings
+from api.middleware import ProductionSecurityMiddleware
+from api.observability import log_event
 from api.schemas import (
     ChatRequest,
     ChatResponse,
     DeleteThreadResponse,
     GraphResponse,
     HealthResponse,
+    PersonasResponse,
     RetrieveRequest,
     RetrieveResponse,
     ThreadCreateRequest,
@@ -28,6 +37,7 @@ from api.service import EcommerceRAGService
 from db.pg_connection import PostgresConfigError, PostgresConnectionError
 from knowledge_graph.neo4j_connection import Neo4jConfigError, Neo4jConnectionError
 from persistence.conversation_store import ThreadNotFoundError
+from personas_core.registry import PersonaNotFoundError
 from persistence.session_cookies import (
     CookieSettings,
     load_cookie_settings,
@@ -93,6 +103,10 @@ def create_app(
     )
 
     allowed_origin_set = {o.rstrip("/").lower() for o in allowed_origins}
+    fastapi_app.add_middleware(
+        ProductionSecurityMiddleware,
+        allowed_origin_set=allowed_origin_set,
+    )
 
     def verify_csrf_origin(request: Request) -> None:
         """Reject cross-site mutating requests whose browser Origin/Referer is not an allowed frontend origin."""
@@ -151,26 +165,60 @@ def create_app(
         """Check connectivity and readiness of PostgreSQL, Neo4j Knowledge Graph, Neo4j vector index, and Groq."""
         return svc.check_health()
 
+    @fastapi_app.get("/api/personas", response_model=PersonasResponse, tags=["Personas"])
+    def list_personas_endpoint(
+        request: Request,
+        response: Response,
+        svc: EcommerceRAGService = Depends(get_service),
+    ) -> PersonasResponse:
+        """Return ONLY personas authorized for the caller's session principal."""
+        candidate_sid = read_session_id_from_request(request, resolved_cookie_settings)
+        principal = resolve_request_principal(
+            session_id=candidate_sid or "anonymous",
+            registry=svc._get_persona_registry(),
+        )
+        return svc.list_personas(principal=principal)
+
     @fastapi_app.get("/api/graph", response_model=GraphResponse, tags=["Graph"])
-    def graph_endpoint(svc: EcommerceRAGService = Depends(get_service)) -> GraphResponse:
+    def graph_endpoint(
+        request: Request,
+        svc: EcommerceRAGService = Depends(get_service),
+    ) -> GraphResponse:
         """Return the actual Neo4j AuraDB Knowledge Graph nodes and relationships."""
         try:
+            candidate_sid = read_session_id_from_request(request, resolved_cookie_settings)
+            principal = resolve_request_principal(
+                session_id=candidate_sid or "anonymous",
+                registry=svc._get_persona_registry(),
+            )
+            if not principal.authorized_personas:
+                raise HTTPException(status_code=403, detail="No roles authorized to inspect graph.")
             return svc.get_knowledge_graph()
         except (Neo4jConfigError, Neo4jConnectionError) as exc:
-            raise HTTPException(status_code=503, detail=str(exc)) from exc
+            log_event(logger, logging.ERROR, "graph.unavailable", error=type(exc).__name__)
+            raise HTTPException(status_code=503, detail="Knowledge Graph service is temporarily unavailable.") from exc
 
     @fastapi_app.post("/api/retrieve", response_model=RetrieveResponse, tags=["Retrieval"])
     def retrieve_endpoint(
         payload: RetrieveRequest,
+        request: Request,
         svc: EcommerceRAGService = Depends(get_service),
     ) -> RetrieveResponse:
         """Debug endpoint to inspect Neo4j vector search + graph hybrid schema retrieval."""
         try:
-            return svc.retrieve(payload)
-        except RetrievalError as exc:
+            candidate_sid = read_session_id_from_request(request, resolved_cookie_settings)
+            principal = resolve_request_principal(
+                session_id=candidate_sid or "anonymous",
+                registry=svc._get_persona_registry(),
+            )
+            return svc.retrieve(payload, principal=principal)
+        except PersonaAuthorizationError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except (RetrievalError, PersonaNotFoundError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except (Neo4jConfigError, Neo4jConnectionError) as exc:
-            raise HTTPException(status_code=503, detail=str(exc)) from exc
+            log_event(logger, logging.ERROR, "retrieve.unavailable", error=type(exc).__name__)
+            raise HTTPException(status_code=503, detail="Retrieval service is temporarily unavailable.") from exc
 
     @fastapi_app.post("/api/threads", response_model=ThreadOut, status_code=201, tags=["Threads"])
     def create_thread_endpoint(
@@ -267,10 +315,17 @@ def create_app(
         verify_csrf_origin(request)
         try:
             session_id = resolve_session(request, response, svc)
-            return svc.chat(payload, session_id=session_id)
+            principal = resolve_request_principal(
+                session_id=session_id,
+                registry=svc._get_persona_registry(),
+            )
+            return svc.chat(payload, session_id=session_id, principal=principal)
+        except PersonaAuthorizationError as exc:
+            log_event(logger, logging.WARNING, "chat.forbidden", reason=str(exc))
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
         except ThreadNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
-        except (RetrievalError, ValueError) as exc:
+        except (RetrievalError, PersonaNotFoundError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except (
             GroqConfigError,
@@ -282,9 +337,17 @@ def create_app(
             psycopg.InterfaceError,
             PoolTimeout,
         ) as exc:
-            raise HTTPException(status_code=503, detail=str(exc)) from exc
+            log_event(logger, logging.ERROR, "chat.service_unavailable", error=type(exc).__name__)
+            raise HTTPException(
+                status_code=503,
+                detail="A required backend service is temporarily unavailable. Please retry.",
+            ) from exc
         except GroqGenerationError as exc:
-            raise HTTPException(status_code=502, detail=str(exc)) from exc
+            log_event(logger, logging.ERROR, "chat.upstream_llm_error", error=type(exc).__name__)
+            raise HTTPException(
+                status_code=502,
+                detail="The language model could not complete this request right now. Please retry.",
+            ) from exc
 
     return fastapi_app
 

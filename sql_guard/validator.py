@@ -1,4 +1,4 @@
-"""Strict read-only PostgreSQL SQL validator grounded in the extracted 15-table schema."""
+"""AST-based read-only PostgreSQL SQL validator with role table/column RBAC enforcement."""
 
 from __future__ import annotations
 
@@ -8,63 +8,18 @@ from pathlib import Path
 from typing import Any, Callable
 
 import psycopg
+import sqlglot
 import sqlparse
-from sqlparse.tokens import Comment, Punctuation, String
+from sqlglot import exp
+from sqlglot.errors import ParseError as SqlglotParseError
+from sqlglot.optimizer.scope import build_scope
+from sqlparse.tokens import Comment, String
 
 from db.pg_connection import PostgresPoolManager
 from db.schema_extractor import DEFAULT_SCHEMA_JSON_PATH, PRIVATE_APP_TABLE_PREFIXES
 from semantic_gen.validator import load_extracted_schema
 
 DEFAULT_MAX_ROWS = 100
-
-UNSAFE_KEYWORDS = {
-    "INSERT",
-    "UPDATE",
-    "DELETE",
-    "DROP",
-    "ALTER",
-    "CREATE",
-    "TRUNCATE",
-    "MERGE",
-    "UPSERT",
-    "GRANT",
-    "REVOKE",
-    "COPY",
-    "CALL",
-    "DO",
-    "SET",
-    "RESET",
-    "SHOW",
-    "EXPLAIN",
-    "VACUUM",
-    "ANALYZE",
-    "REINDEX",
-    "CLUSTER",
-    "LOCK",
-    "LISTEN",
-    "NOTIFY",
-    "UNLISTEN",
-    "PREPARE",
-    "EXECUTE",
-    "DEALLOCATE",
-    "BEGIN",
-    "START",
-    "COMMIT",
-    "ROLLBACK",
-    "SAVEPOINT",
-    "RELEASE",
-    "COMMENT",
-    "SECURITY",
-    "IMPORT",
-    "REFRESH",
-    "CHECKPOINT",
-    "DISCARD",
-    "LOAD",
-    "ATTACH",
-    "DETACH",
-    "PRAGMA",
-    "LOAD_EXTENSION",
-}
 
 FORBIDDEN_SYSTEM_NAMES = {
     "INFORMATION_SCHEMA",
@@ -105,9 +60,50 @@ FORBIDDEN_FUNCTIONS = {
     "LOAD_EXTENSION",
 }
 
+_FORBIDDEN_AST_TYPES: tuple[type[exp.Expression], ...] = tuple(
+    cls
+    for cls in (
+        getattr(exp, name, None)
+        for name in (
+            "Insert",
+            "Update",
+            "Delete",
+            "Drop",
+            "Create",
+            "Alter",
+            "Merge",
+            "Command",
+            "Into",
+            "Lock",
+            "Grant",
+            "Revoke",
+            "Copy",
+            "TruncateTable",
+            "Set",
+            "Transaction",
+            "Commit",
+            "Rollback",
+            "Pragma",
+            "LoadData",
+            "Attach",
+            "Detach",
+        )
+    )
+    if isinstance(cls, type)
+)
+
+_ALLOWED_ROOT_TYPES: tuple[type[exp.Expression], ...] = tuple(
+    cls
+    for cls in (
+        getattr(exp, name, None)
+        for name in ("Select", "Union", "Intersect", "Except", "Subquery")
+    )
+    if isinstance(cls, type)
+)
+
 
 class SQLValidationError(ValueError):
-    """Raised when generated or supplied SQL fails safety or schema checks."""
+    """Raised when generated or supplied SQL fails safety, AST, schema, or role checks."""
 
 
 @dataclass(frozen=True)
@@ -131,21 +127,6 @@ def _strip_identifier_quotes(ident: str) -> str:
     ):
         return cleaned[1:-1].strip()
     return cleaned
-
-
-def _strip_comments_and_strings(sql: str) -> str:
-    """Remove string literals and SQL comments so structural scans never match inside literals."""
-    parsed = sqlparse.parse(sql)
-    parts: list[str] = []
-    for stmt in parsed:
-        for tok in stmt.flatten():
-            if tok.ttype in Comment or tok.is_whitespace:
-                parts.append(" ")
-            elif tok.ttype in String:
-                parts.append(" '' ")
-            else:
-                parts.append(tok.value)
-    return "".join(parts)
 
 
 def _normalize_placeholders(
@@ -173,8 +154,38 @@ def _normalize_placeholders(
     return "".join(rebuilt), parameters
 
 
+def _prepare_sql_for_ast_parse(sql: str) -> str:
+    """Replace psycopg %s / %(name)s placeholders with neutral literals strictly for AST parsing."""
+    parsed = sqlparse.parse(sql)
+    rebuilt: list[str] = []
+    for stmt in parsed:
+        for tok in stmt.flatten():
+            if tok.ttype in Comment or tok.ttype in String:
+                rebuilt.append(tok.value)
+                continue
+            val = tok.value
+            val = re.sub(r"%\([A-Za-z_][A-Za-z0-9_]*\)s", "NULL", val)
+            val = re.sub(r"(?<![A-Za-z0-9_])%s(?![A-Za-z0-9_])", "NULL", val)
+            rebuilt.append(val)
+    return "".join(rebuilt)
+
+
+def _strip_comments_and_strings(sql: str) -> str:
+    """Remove string literals and SQL comments for fast lexical safety scans."""
+    parsed = sqlparse.parse(sql)
+    parts: list[str] = []
+    for stmt in parsed:
+        for tok in stmt.flatten():
+            if tok.ttype in Comment or tok.is_whitespace:
+                parts.append(" ")
+            elif tok.ttype in String:
+                parts.append(" '' ")
+            else:
+                parts.append(tok.value)
+    return "".join(parts)
+
+
 def _is_forbidden_system_or_private_name(name: str) -> str | None:
-    """Return a rejection reason if an identifier targets PG system catalogs or private app tables."""
     clean = _strip_identifier_quotes(name).lower()
     if not clean:
         return None
@@ -187,7 +198,7 @@ def _is_forbidden_system_or_private_name(name: str) -> str | None:
 
 
 class SQLValidator:
-    """Validates PostgreSQL queries for read-only safety, schema validity, JOINs, and row limits."""
+    """Validates PostgreSQL SQL via sqlglot AST, schema/JOIN checks, RBAC, LIMIT, and EXPLAIN."""
 
     def __init__(
         self,
@@ -207,8 +218,13 @@ class SQLValidator:
 
         schema = load_extracted_schema(self.schema_path)
         self.tables: dict[str, dict[str, Any]] = schema["tables"]
+        self.tables_lower: dict[str, str] = {t.lower(): t for t in self.tables}
         self.table_columns: dict[str, set[str]] = {
             t_name: {col["name"] for col in t_data["columns"]}
+            for t_name, t_data in self.tables.items()
+        }
+        self.table_columns_lower: dict[str, set[str]] = {
+            t_name: {col["name"].lower() for col in t_data["columns"]}
             for t_name, t_data in self.tables.items()
         }
         self.key_columns: dict[str, set[str]] = {}
@@ -235,8 +251,11 @@ class SQLValidator:
         self,
         sql: str,
         parameters: list[Any] | dict[str, Any] | None = None,
+        allowed_tables: set[str] | frozenset[str] | None = None,
+        blocked_columns: set[str] | frozenset[str] | None = None,
+        role_name: str | None = None,
     ) -> ValidatedSQL:
-        """Run full safety, schema, JOIN, LIMIT, and read-only EXPLAIN checks on PostgreSQL SQL."""
+        """Run AST parsing, safety, RBAC, schema, JOIN, LIMIT, and read-only EXPLAIN checks."""
         if not isinstance(sql, str) or not sql.strip():
             raise SQLValidationError("SQL query cannot be empty.")
 
@@ -244,71 +263,11 @@ class SQLValidator:
         if not isinstance(params, (list, dict)):
             raise SQLValidationError("SQL parameters must be a list or dictionary.")
 
-        # 1. Parse and enforce strictly one statement.
-        statements = [
-            stmt
-            for stmt in sqlparse.parse(sql.strip())
-            if any(
-                not t.is_whitespace and t.ttype not in Comment and t.value != ";"
-                for t in stmt.flatten()
-            )
-        ]
-        if len(statements) != 1:
-            raise SQLValidationError(
-                f"Expected exactly 1 SQL statement, found {len(statements)}. Multiple statements are not allowed."
-            )
-
-        stmt = statements[0]
-        flat_tokens = [
-            tok for tok in stmt.flatten() if not tok.is_whitespace and tok.ttype not in Comment
-        ]
-        if not flat_tokens:
-            raise SQLValidationError("SQL query contains no executable tokens.")
-
-        semicolon_indices = [
-            idx
-            for idx, tok in enumerate(flat_tokens)
-            if tok.ttype in Punctuation and tok.value == ";"
-        ]
-        if any(idx < len(flat_tokens) - 1 for idx in semicolon_indices):
-            raise SQLValidationError("Multiple SQL statements or embedded semicolons are not allowed.")
-
         cleaned_sql = sql.strip().rstrip(";").strip()
-
-        # 2. Enforce SELECT / WITH...SELECT only and reject unsafe keywords, catalogs, & private objects.
-        first_token = flat_tokens[0]
-        if first_token.value.upper() not in ("SELECT", "WITH"):
-            raise SQLValidationError(
-                f"Only read-only SELECT queries are allowed (found '{first_token.value}')."
-            )
-
-        for idx, tok in enumerate(flat_tokens):
-            if tok.ttype in String:
-                continue
-            upper_val = tok.value.upper()
-            if upper_val in UNSAFE_KEYWORDS:
-                raise SQLValidationError(
-                    f"Unsafe or non-read-only SQL keyword detected: '{upper_val}'."
-                )
-            if upper_val == "REPLACE":
-                next_val = flat_tokens[idx + 1].value.upper() if idx + 1 < len(flat_tokens) else ""
-                if idx == 0 or next_val == "INTO":
-                    raise SQLValidationError("Unsafe SQL statement 'REPLACE' is not allowed.")
-            if upper_val in FORBIDDEN_FUNCTIONS:
-                raise SQLValidationError(
-                    f"Forbidden PostgreSQL system function '{tok.value}' is not allowed."
-                )
-            forbidden_msg = _is_forbidden_system_or_private_name(tok.value)
-            if forbidden_msg:
-                raise SQLValidationError(forbidden_msg)
-
-        # 3. Validate tables, aliases, qualified columns, and JOIN conditions against extracted schema.
         sanitized = _strip_comments_and_strings(cleaned_sql)
         if re.search(r"\$[A-Za-z0-9_]*\$", sanitized):
             raise SQLValidationError("PostgreSQL dollar-quoted strings are not allowed.")
-        if re.search(r"\bSELECT\b", sanitized, flags=re.IGNORECASE) is None:
-            raise SQLValidationError("Query must contain a SELECT clause.")
-        if re.search(r"\bINTO\b", sanitized, flags=re.IGNORECASE):
+        if re.search(r"\bSELECT\s+[^;]*\bINTO\b", sanitized, flags=re.IGNORECASE):
             raise SQLValidationError("SELECT ... INTO statements are not allowed.")
         if re.search(
             r"\bFOR\s+(?:UPDATE|SHARE|NO\s+KEY\s+UPDATE|KEY\s+SHARE)\b",
@@ -317,25 +276,76 @@ class SQLValidator:
         ):
             raise SQLValidationError("Row-locking clauses (FOR UPDATE/SHARE) are not allowed.")
 
-        for func_match in re.finditer(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(", sanitized):
-            fn_upper = func_match.group(1).upper()
+        # 1. Normalize parameter placeholders first, then parse into a real PostgreSQL AST.
+        normalized_sql, normalized_params = _normalize_placeholders(cleaned_sql, params)
+        parse_target = _prepare_sql_for_ast_parse(normalized_sql)
+        try:
+            parsed_statements = [
+                node for node in sqlglot.parse(parse_target, read="postgres") if node is not None
+            ]
+        except SqlglotParseError as exc:
+            raise SQLValidationError(f"Invalid SQL syntax: {exc}") from exc
+
+        if len(parsed_statements) != 1:
+            raise SQLValidationError(
+                f"Expected exactly 1 SQL statement, found {len(parsed_statements)}. "
+                "Multiple statements are not allowed."
+            )
+
+        root = parsed_statements[0]
+        if not isinstance(root, _ALLOWED_ROOT_TYPES):
+            raise SQLValidationError(
+                f"Only read-only SELECT queries are allowed (found '{type(root).__name__}')."
+            )
+
+        # 2. Walk entire AST to block forbidden nodes, functions, locking, and system objects.
+        for node in root.walk():
+            if _FORBIDDEN_AST_TYPES and isinstance(node, _FORBIDDEN_AST_TYPES):
+                raise SQLValidationError(
+                    f"Unsafe or non-read-only SQL construct detected: '{type(node).__name__}'."
+                )
+            if isinstance(node, exp.Func):
+                fn_name = (
+                    node.name
+                    if isinstance(node, exp.Anonymous)
+                    else (node.sql_name() if hasattr(node, "sql_name") else type(node).__name__)
+                )
+                fn_upper = str(fn_name or "").upper()
+                if fn_upper in FORBIDDEN_FUNCTIONS or fn_upper.startswith("PG_"):
+                    raise SQLValidationError(
+                        f"Forbidden PostgreSQL function '{fn_name}' is not allowed."
+                    )
+            if isinstance(node, (exp.CurrentUser, exp.CurrentSchema, exp.CurrentCatalog)):
+                raise SQLValidationError(
+                    f"Forbidden PostgreSQL system expression '{node.sql(dialect='postgres')}' is not allowed."
+                )
+            if isinstance(node, exp.Table):
+                for part in (node.catalog, node.db, node.name):
+                    if part:
+                        msg = _is_forbidden_system_or_private_name(part)
+                        if msg:
+                            raise SQLValidationError(msg)
+
+        # Guard against parser-unrecognized function keywords like current_database() / version().
+        for fn_match in re.finditer(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(", sanitized):
+            fn_upper = fn_match.group(1).upper()
             if fn_upper in FORBIDDEN_FUNCTIONS or fn_upper.startswith("PG_"):
                 raise SQLValidationError(
-                    f"Forbidden PostgreSQL function '{func_match.group(1)}' is not allowed."
+                    f"Forbidden PostgreSQL function '{fn_match.group(1)}' is not allowed."
                 )
 
-        cte_names = self._extract_cte_names(sanitized)
-        alias_to_table, referenced_tables, cte_aliases = self._extract_and_validate_tables(
-            sanitized, cte_names
+        # 3. Scope-aware table, alias, CTE, RBAC, column, wildcard, and JOIN validation.
+        referenced_tables = self._validate_ast_scopes(
+            root=root,
+            allowed_tables=allowed_tables,
+            blocked_columns=blocked_columns,
+            role_name=role_name,
         )
-        self._validate_qualified_columns(sanitized, alias_to_table, cte_names, cte_aliases)
-        self._validate_join_conditions(sanitized, alias_to_table)
 
-        # 4. Normalize parameter placeholders for psycopg and enforce configurable max_rows LIMIT.
-        normalized_sql, normalized_params = _normalize_placeholders(cleaned_sql, params)
-        bounded_sql, wrapped = self._enforce_limit(normalized_sql)
+        # 4. Enforce configurable max_rows LIMIT.
+        bounded_sql, wrapped = self._enforce_limit(root, normalized_sql)
 
-        # 5. Validate full PostgreSQL syntax and unqualified column names via read-only EXPLAIN.
+        # 5. Validate full PostgreSQL syntax and types via read-only EXPLAIN.
         self._explain_query_plan(bounded_sql, normalized_params)
 
         return ValidatedSQL(
@@ -347,263 +357,226 @@ class SQLValidator:
             limit_enforced_by_wrapper=wrapped,
         )
 
-    @staticmethod
-    def _extract_cte_names(sanitized_sql: str) -> set[str]:
-        cte_names: set[str] = set()
-        if not re.match(r"^\s*WITH\b", sanitized_sql, flags=re.IGNORECASE):
-            return cte_names
-        for match in re.finditer(
-            r"(?:\bWITH(?:\s+RECURSIVE)?\b|,)\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?:\([^)]*\))?\s+AS\s*\(",
-            sanitized_sql,
-            flags=re.IGNORECASE,
-        ):
-            cte_names.add(match.group(1).lower())
-        return cte_names
+    def _build_blocked_map(
+        self, blocked_columns: set[str] | frozenset[str] | None
+    ) -> dict[str, set[str]]:
+        blocked_map: dict[str, set[str]] = {}
+        if not blocked_columns:
+            return blocked_map
+        for entry in blocked_columns:
+            raw = str(entry).strip().lower()
+            if "." in raw:
+                t_part, c_part = raw.split(".", 1)
+                blocked_map.setdefault(t_part.strip(), set()).add(c_part.strip())
+        return blocked_map
 
-    def _extract_and_validate_tables(
+    def _validate_ast_scopes(
         self,
-        sanitized_sql: str,
-        cte_names: set[str],
-    ) -> tuple[dict[str, str], set[str], set[str]]:
-        """Extract FROM/JOIN physical tables, aliases, and CTE aliases, verifying all tables exist."""
-        alias_to_table: dict[str, str] = {}
+        *,
+        root: exp.Expression,
+        allowed_tables: set[str] | frozenset[str] | None,
+        blocked_columns: set[str] | frozenset[str] | None,
+        role_name: str | None,
+    ) -> set[str]:
+        """Traverse every SELECT scope (CTEs, subqueries, outer query) with exact alias resolution."""
+        label = role_name or "current role"
+        allowed_lower = (
+            {str(t).strip().lower() for t in allowed_tables if str(t).strip()}
+            if allowed_tables is not None
+            else None
+        )
+        blocked_map = self._build_blocked_map(blocked_columns)
+
         referenced_tables: set[str] = set()
-        cte_aliases: set[str] = set()
+        root_scope = build_scope(root)
+        if root_scope is None:
+            raise SQLValidationError("Query must contain a valid SELECT clause.")
 
-        sql_clause_keywords = {
-            "WHERE",
-            "JOIN",
-            "INNER",
-            "LEFT",
-            "RIGHT",
-            "FULL",
-            "CROSS",
-            "NATURAL",
-            "ON",
-            "USING",
-            "GROUP",
-            "HAVING",
-            "ORDER",
-            "LIMIT",
-            "OFFSET",
-            "UNION",
-            "INTERSECT",
-            "EXCEPT",
-            "SET",
-            "VALUES",
-            "SELECT",
-            "AS",
-            "FETCH",
-            "FOR",
-        }
+        for scope in root_scope.traverse():
+            # Map every source alias in this scope to either a physical table name or None (CTE/subquery).
+            scope_table_map: dict[str, str | None] = {}
+            physical_tables_in_scope: set[str] = set()
 
-        clause_pattern = re.compile(
-            r"\b(FROM|JOIN)\s+(.+?)(?=\b(?:WHERE|INNER|LEFT|RIGHT|FULL|CROSS|NATURAL|JOIN|ON|USING|GROUP|HAVING|ORDER|LIMIT|OFFSET|FETCH|UNION|INTERSECT|EXCEPT)\b|\)|$)",
-            flags=re.IGNORECASE | re.DOTALL,
-        )
-        item_pattern = re.compile(
-            r"^\s*(?:([\"`\[]?[A-Za-z_][A-Za-z0-9_]*[\"`\]]?)\s*\.\s*)?"
-            r"([\"`\[]?[A-Za-z_][A-Za-z0-9_]*[\"`\]]?)"
-            r"(?:\s+(?:AS\s+)?([\"`\[]?[A-Za-z_][A-Za-z0-9_]*[\"`\]]?))?\s*$",
-            flags=re.IGNORECASE,
-        )
-
-        for match in clause_pattern.finditer(sanitized_sql):
-            keyword = match.group(1).upper()
-            target_expr = match.group(2).strip()
-            # Ignore `FROM` inside function calls like `EXTRACT(YEAR FROM order_date)`.
-            prefix_slice = sanitized_sql[: match.start()]
-            if keyword == "FROM" and re.search(
-                r"\b(?:EXTRACT|TRIM|SUBSTRING|OVERLAY|POSITION)\s*\([^)]*$",
-                prefix_slice,
-                flags=re.IGNORECASE,
-            ):
-                continue
-
-            if target_expr.startswith("("):
-                continue
-
-            comma_parts = target_expr.split(",") if keyword == "FROM" else [target_expr]
-            for part in comma_parts:
-                item_match = item_pattern.match(part)
-                if not item_match:
-                    continue
-
-                raw_schema = item_match.group(1)
-                if raw_schema:
-                    schema_clean = _strip_identifier_quotes(raw_schema)
-                    forbidden = _is_forbidden_system_or_private_name(schema_clean)
-                    if forbidden:
-                        raise SQLValidationError(forbidden)
-                    if schema_clean.lower() != self.pg_schema.lower():
+            for alias, source in scope.sources.items():
+                alias_l = str(alias).strip().lower()
+                if isinstance(source, exp.Table):
+                    if source.catalog:
                         raise SQLValidationError(
-                            f"Access to schema '{schema_clean}' is not allowed. "
-                            f"Only schema '{self.pg_schema}' business tables may be queried."
+                            f"Cross-database access via '{source.catalog}' is not allowed."
                         )
+                    if source.db:
+                        db_msg = _is_forbidden_system_or_private_name(source.db)
+                        if db_msg:
+                            raise SQLValidationError(db_msg)
+                        if source.db.lower() != self.pg_schema.lower():
+                            raise SQLValidationError(
+                                f"Access to schema '{source.db}' is not allowed. "
+                                f"Only schema '{self.pg_schema}' business tables may be queried."
+                            )
+                    tbl_raw = str(source.name or "").strip()
+                    tbl_msg = _is_forbidden_system_or_private_name(tbl_raw)
+                    if tbl_msg:
+                        raise SQLValidationError(tbl_msg)
+                    matched = self.tables_lower.get(tbl_raw.lower())
+                    if matched is None:
+                        raise SQLValidationError(
+                            f"Unknown table '{tbl_raw}'. Only tables from the extracted schema "
+                            f"({len(self.tables)} tables) may be queried."
+                        )
+                    if allowed_lower is not None and matched.lower() not in allowed_lower:
+                        raise SQLValidationError(
+                            f"Access denied for role '{label}': table '{matched}' is not permitted."
+                        )
+                    referenced_tables.add(matched)
+                    physical_tables_in_scope.add(matched)
+                    scope_table_map[alias_l] = matched
+                    scope_table_map[matched.lower()] = matched
+                else:
+                    # CTE or derived subquery scope source (already validated recursively).
+                    scope_table_map[alias_l] = None
 
-                raw_table = _strip_identifier_quotes(item_match.group(2))
-                lower_table = raw_table.lower()
+            # Also track restricted columns exposed inside this scope.
+            restricted_in_scope: dict[str, set[str]] = {
+                tbl: blocked_map[tbl.lower()]
+                for tbl in physical_tables_in_scope
+                if tbl.lower() in blocked_map
+            }
 
-                forbidden_tbl = _is_forbidden_system_or_private_name(raw_table)
-                if forbidden_tbl:
-                    raise SQLValidationError(forbidden_tbl)
+            # Check wildcard projections (SELECT * / alias.*) safely against restricted columns.
+            select_expr = scope.expression
+            if isinstance(select_expr, exp.Select):
+                for proj in select_expr.expressions:
+                    if isinstance(proj, exp.Star) and restricted_in_scope:
+                        # Allow harmless COUNT(*) while blocking SELECT * projection of PII columns.
+                        raise SQLValidationError(
+                            f"Access denied for role '{label}': wildcard SELECT * is not allowed "
+                            "on tables with restricted columns."
+                        )
+                    if isinstance(proj, exp.Column) and proj.is_star:
+                        qual_l = str(proj.table or "").strip().lower()
+                        target = scope_table_map.get(qual_l)
+                        if target and target in restricted_in_scope:
+                            raise SQLValidationError(
+                                f"Access denied for role '{label}': wildcard '{qual_l}.*' exposes "
+                                f"restricted columns on '{target}'."
+                            )
 
-                if not raw_schema and lower_table in cte_names:
-                    raw_alias = item_match.group(3)
-                    if raw_alias:
-                        alias = _strip_identifier_quotes(raw_alias)
-                        if alias.upper() not in sql_clause_keywords:
-                            cte_aliases.add(alias.lower())
+            # Helper for correlated subqueries referencing an outer scope alias.
+            def _resolve_alias_with_parents(alias_key: str) -> tuple[bool, str | None]:
+                if alias_key in scope_table_map:
+                    return True, scope_table_map[alias_key]
+                parent = scope.parent
+                while parent is not None:
+                    if alias_key in parent.sources:
+                        p_src = parent.sources[alias_key]
+                        if isinstance(p_src, exp.Table):
+                            return True, self.tables_lower.get(str(p_src.name or "").lower())
+                        return True, None
+                    parent = parent.parent
+                return False, None
+
+            # Validate every column reference directly owned by this scope.
+            # Note: scope.columns includes direct columns in SELECT/WHERE/GROUP BY/HAVING/ORDER BY/ON.
+            for col in scope.columns:
+                if col.is_star:
+                    # Skip COUNT(*) inside expressions; only block bare table.* projections above.
+                    if col.table:
+                        qual_l = str(col.table).strip().lower()
+                        found, target = _resolve_alias_with_parents(qual_l)
+                        if not found:
+                            raise SQLValidationError(
+                                f"Unknown table or alias '{col.table}' in '{col.sql(dialect='postgres')}'."
+                            )
+                        if target and target.lower() in blocked_map:
+                            raise SQLValidationError(
+                                f"Access denied for role '{label}': wildcard '{col.table}.*' exposes "
+                                f"restricted columns on '{target}'."
+                            )
                     continue
 
-                matched_table = next(
-                    (t for t in self.tables if t.lower() == lower_table),
-                    None,
-                )
-                if matched_table is None:
-                    raise SQLValidationError(
-                        f"Unknown table '{raw_table}'. Only tables from the extracted schema "
-                        f"({len(self.tables)} tables) may be queried."
-                    )
+                qual = str(col.table or "").strip()
+                col_name = str(col.name or "").strip()
+                if not col_name:
+                    continue
 
-                referenced_tables.add(matched_table)
-                alias_to_table[matched_table.lower()] = matched_table
+                if qual:
+                    qual_l = qual.lower()
+                    found, target = _resolve_alias_with_parents(qual_l)
+                    if not found:
+                        raise SQLValidationError(
+                            f"Unknown table or alias '{qual}' in '{col.sql(dialect='postgres')}'."
+                        )
+                    if target is None:
+                        # Column belongs to a CTE or derived subquery alias.
+                        continue
+                    if col_name.lower() not in self.table_columns_lower[target]:
+                        raise SQLValidationError(
+                            f"Unknown column '{col_name}' on table '{target}'."
+                        )
+                    if col_name.lower() in blocked_map.get(target.lower(), set()):
+                        raise SQLValidationError(
+                            f"Access denied for role '{label}': column '{target}.{col_name}' is restricted."
+                        )
+                else:
+                    # Unqualified column: check blocked columns on any physical table in this scope.
+                    for target, blocked_set in restricted_in_scope.items():
+                        if col_name.lower() in blocked_set:
+                            raise SQLValidationError(
+                                f"Access denied for role '{label}': column '{target}.{col_name}' is restricted."
+                            )
 
-                raw_alias = item_match.group(3)
-                if raw_alias:
-                    alias = _strip_identifier_quotes(raw_alias)
-                    if alias.upper() not in sql_clause_keywords:
-                        alias_to_table[alias.lower()] = matched_table
+            # Validate JOIN ON equality conditions between physical tables in this scope.
+            if isinstance(select_expr, exp.Select):
+                for join in select_expr.args.get("joins") or []:
+                    on_expr = join.args.get("on")
+                    if on_expr is None:
+                        continue
+                    for eq_node in on_expr.find_all(exp.EQ):
+                        left, right = eq_node.left, eq_node.right
+                        if not (isinstance(left, exp.Column) and isinstance(right, exp.Column)):
+                            continue
+                        if not (left.table and right.table):
+                            continue
+                        t1 = scope_table_map.get(str(left.table).lower())
+                        t2 = scope_table_map.get(str(right.table).lower())
+                        if not (t1 and t2):
+                            continue
+                        c1_l = str(left.name).lower()
+                        c2_l = str(right.name).lower()
+                        is_direct_fk = any(
+                            (e[0] == t1 and e[1].lower() == c1_l and e[2] == t2 and e[3].lower() == c2_l)
+                            for e in self.fk_edges
+                        )
+                        if is_direct_fk:
+                            continue
+                        t1_keys = {k.lower() for k in self.key_columns.get(t1, set())}
+                        t2_keys = {k.lower() for k in self.key_columns.get(t2, set())}
+                        shared_targets = self.fk_targets.get((t1, c1_l), set()) & self.fk_targets.get(
+                            (t2, c2_l), set()
+                        )
+                        if c1_l in t1_keys and c2_l in t2_keys and (c1_l == c2_l or shared_targets):
+                            continue
+                        raise SQLValidationError(
+                            f"Invalid JOIN condition '{t1}.{left.name} = {t2}.{right.name}': "
+                            "JOINs must connect valid primary-key or foreign-key columns."
+                        )
 
         if not referenced_tables:
             raise SQLValidationError(
                 "Query must reference at least one valid table from the e-commerce schema."
             )
+        return referenced_tables
 
-        return alias_to_table, referenced_tables, cte_aliases
-
-    def _validate_qualified_columns(
-        self,
-        sanitized_sql: str,
-        alias_to_table: dict[str, str],
-        cte_names: set[str],
-        cte_aliases: set[str] | None = None,
-    ) -> None:
-        """Verify every table.column or alias.column reference exists in the schema."""
-        virtual_aliases = set(cte_names) | set(cte_aliases or ())
-        subquery_aliases: set[str] = set()
-        for m in re.finditer(
-            r"\)\s*(?:AS\s+)?([A-Za-z_][A-Za-z0-9_]*)",
-            sanitized_sql,
-            flags=re.IGNORECASE,
-        ):
-            subquery_aliases.add(m.group(1).lower())
-
-        # Support schema.table.column as well as table.column / alias.column.
-        for match in re.finditer(
-            r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\.\s*([A-Za-z_*][A-Za-z0-9_]*)(?:\s*\.\s*([A-Za-z_*][A-Za-z0-9_]*))?",
-            sanitized_sql,
-        ):
-            first = match.group(1).lower()
-            second = match.group(2)
-            third = match.group(3)
-
-            if third is not None:
-                if first != self.pg_schema.lower():
-                    raise SQLValidationError(f"Access to schema '{match.group(1)}' is not allowed.")
-                qualifier = second.lower()
-                col_name = third
-            else:
-                if first == self.pg_schema.lower() and second.lower() in alias_to_table:
-                    continue
-                qualifier = first
-                col_name = second
-
-            if qualifier in virtual_aliases or qualifier in subquery_aliases:
-                continue
-
-            if qualifier not in alias_to_table:
-                raise SQLValidationError(
-                    f"Unknown table or alias '{match.group(1)}' in '{match.group(0)}'."
-                )
-
-            actual_table = alias_to_table[qualifier]
-            if col_name == "*":
-                continue
-
-            valid_cols = {c.lower() for c in self.table_columns[actual_table]}
-            if col_name.lower() not in valid_cols:
-                raise SQLValidationError(
-                    f"Unknown column '{col_name}' on table '{actual_table}'."
-                )
-
-    def _validate_join_conditions(
-        self,
-        sanitized_sql: str,
-        alias_to_table: dict[str, str],
-    ) -> None:
-        """Verify JOIN ON conditions between schema tables reference valid key/FK columns."""
-        on_pattern = re.compile(
-            r"\bJOIN\b.+?\bON\s+(.+?)(?=\b(?:INNER|LEFT|RIGHT|FULL|CROSS|NATURAL|JOIN|WHERE|GROUP|HAVING|ORDER|LIMIT|FETCH|UNION)\b|$)",
-            flags=re.IGNORECASE | re.DOTALL,
-        )
-        eq_pattern = re.compile(
-            r"\b([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"
-            r"([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)"
-        )
-
-        for on_match in on_pattern.finditer(sanitized_sql):
-            on_expr = on_match.group(1)
-            for eq_match in eq_pattern.finditer(on_expr):
-                q1, c1, q2, c2 = eq_match.groups()
-                t1 = alias_to_table.get(q1.lower())
-                t2 = alias_to_table.get(q2.lower())
-                if not t1 or not t2:
-                    continue
-
-                c1_l = c1.lower()
-                c2_l = c2.lower()
-                is_direct_fk = any(
-                    (e[0] == t1 and e[1].lower() == c1_l and e[2] == t2 and e[3].lower() == c2_l)
-                    for e in self.fk_edges
-                )
-                if is_direct_fk:
-                    continue
-
-                t1_keys = {k.lower() for k in self.key_columns.get(t1, set())}
-                t2_keys = {k.lower() for k in self.key_columns.get(t2, set())}
-                shared_targets = self.fk_targets.get((t1, c1_l), set()) & self.fk_targets.get(
-                    (t2, c2_l), set()
-                )
-                if c1_l in t1_keys and c2_l in t2_keys and (c1_l == c2_l or shared_targets):
-                    continue
-
-                raise SQLValidationError(
-                    f"Invalid JOIN condition '{t1}.{c1} = {t2}.{c2}': "
-                    "JOINs must connect valid primary-key or foreign-key columns."
-                )
-
-    def _enforce_limit(self, cleaned_sql: str) -> tuple[str, bool]:
+    def _enforce_limit(self, root: exp.Expression, cleaned_sql: str) -> tuple[str, bool]:
         """Ensure top-level query never returns more than max_rows."""
-        sanitized = _strip_comments_and_strings(cleaned_sql)
-        depth = 0
-        top_level_chars: list[str] = []
-        for ch in sanitized:
-            if ch == "(":
-                depth += 1
-            elif ch == ")":
-                depth = max(0, depth - 1)
-            elif depth == 0:
-                top_level_chars.append(ch)
-        top_level = "".join(top_level_chars)
-
-        limit_match = re.search(r"\bLIMIT\s+(\d+)\b", top_level, flags=re.IGNORECASE)
-        if limit_match:
-            requested_limit = int(limit_match.group(1))
-            if requested_limit <= self.max_rows:
-                return cleaned_sql, False
-            return f"SELECT * FROM (\n{cleaned_sql}\n) AS _limited_query LIMIT {self.max_rows}", True
-
+        limit_node = root.args.get("limit")
+        if isinstance(limit_node, exp.Limit) and isinstance(limit_node.expression, exp.Literal):
+            try:
+                requested_limit = int(limit_node.expression.this)
+                if 0 <= requested_limit <= self.max_rows:
+                    return cleaned_sql, False
+            except (TypeError, ValueError):
+                pass
         return f"SELECT * FROM (\n{cleaned_sql}\n) AS _limited_query LIMIT {self.max_rows}", True
 
     def _explain_query_plan(

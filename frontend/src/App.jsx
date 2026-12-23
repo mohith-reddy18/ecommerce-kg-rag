@@ -2,19 +2,28 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   AlertCircle,
   BookOpen,
+  Check,
+  ChevronUp,
+  Headphones,
   History,
   MessageSquare,
   Network,
+  Package,
   PlusCircle,
   Send,
+  Shield,
+  ShoppingBag,
   Sparkles,
   Trash2,
+  TrendingUp,
+  User,
 } from "lucide-react";
 import {
   createThread,
   deleteThread,
   fetchHealth,
   fetchKnowledgeGraph,
+  fetchPersonas,
   fetchThreadMessages,
   fetchThreads,
   getApiBaseUrl,
@@ -24,6 +33,7 @@ import ChatMessage from "./components/ChatMessage.jsx";
 import CitationsView from "./components/CitationsView.jsx";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import KnowledgeGraphView from "./components/KnowledgeGraphView.jsx";
+import RolesView from "./components/RolesView.jsx";
 
 const STARTER_QUESTIONS = [
   "List all active customers with their email and account status.",
@@ -32,6 +42,20 @@ const STARTER_QUESTIONS = [
   "Which orders used a coupon code and what discount was applied?",
   "What is the weather in Tokyo?",
 ];
+
+const PERSONA_ICONS = {
+  shield: Shield,
+  "trending-up": TrendingUp,
+  package: Package,
+  headphones: Headphones,
+  "shopping-bag": ShoppingBag,
+  user: User,
+};
+
+function PersonaIcon({ iconKey, size = 14 }) {
+  const IconComp = PERSONA_ICONS[iconKey] || User;
+  return <IconComp size={size} />;
+}
 
 function generateClientRequestId() {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -69,6 +93,10 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [sendingThreadId, setSendingThreadId] = useState(null);
 
+  const [personas, setPersonas] = useState([]);
+  const [selectedPersonaId, setSelectedPersonaId] = useState("");
+  const [personaMenuOpen, setPersonaMenuOpen] = useState(false);
+
   const [health, setHealth] = useState(null);
   const [healthError, setHealthError] = useState(null);
 
@@ -82,6 +110,7 @@ export default function App() {
   const [selectedGraphNodeId, setSelectedGraphNodeId] = useState("table:customers");
 
   const endRef = useRef(null);
+  const personaPickerRef = useRef(null);
   const activeThreadRef = useRef(null);
   const sendInFlightRef = useRef(false);
   const newChatInFlightRef = useRef(false);
@@ -137,6 +166,22 @@ export default function App() {
       })
       .catch((err) => {
         setHealthError(err.message);
+      });
+
+    fetchPersonas()
+      .then((res) => {
+        const list = Array.isArray(res?.personas) ? res.personas : [];
+        setPersonas(list);
+        if (list.length > 0) {
+          const defId =
+            res.default_persona_id ||
+            list.find((p) => p.is_default)?.id ||
+            list[0].id;
+          setSelectedPersonaId((prev) => prev || defId);
+        }
+      })
+      .catch(() => {
+        // Non-fatal: backend defaults to its configured default persona.
       });
 
     let cancelled = false;
@@ -198,6 +243,31 @@ export default function App() {
       loadGraph();
     }
   }, [activeTab, graphMode, graphData, graphLoading, graphError, loadGraph]);
+
+  useEffect(() => {
+    if (!personaMenuOpen) return;
+    function handleOutsideClick(event) {
+      if (personaPickerRef.current && !personaPickerRef.current.contains(event.target)) {
+        setPersonaMenuOpen(false);
+      }
+    }
+    function handleEscape(event) {
+      if (event.key === "Escape") {
+        setPersonaMenuOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [personaMenuOpen]);
+
+  const activePersona = useMemo(() => {
+    if (!personas.length) return null;
+    return personas.find((p) => p.id === selectedPersonaId) || personas[0];
+  }, [personas, selectedPersonaId]);
 
   const assistantMessages = useMemo(
     () => messages.filter((m) => m.role === "assistant" && !m.error),
@@ -293,7 +363,14 @@ export default function App() {
       .slice(-6)
       .map((m) => ({ role: m.role, content: m.content }));
 
-    const userMsg = { id: `${Date.now()}-u`, role: "user", content: question };
+    const userMsg = {
+      id: `${Date.now()}-u`,
+      role: "user",
+      content: question,
+      data: activePersona
+        ? { persona: activePersona.id, persona_name: activePersona.name }
+        : {},
+    };
     setMessages((prev) => [...prev, userMsg]);
     if (rawQuestion === undefined) {
       setInput("");
@@ -309,6 +386,7 @@ export default function App() {
         threadId: targetThreadId,
         history: historyPayload,
         clientRequestId,
+        persona: activePersona?.id || undefined,
       });
 
       const resolvedThreadId = response.thread_id || targetThreadId;
@@ -433,6 +511,15 @@ export default function App() {
           >
             <Network size={15} />
             <span>Knowledge Graph</span>
+          </button>
+          <button
+            type="button"
+            className={`nav-tab ${activeTab === "roles" ? "nav-tab-active" : ""}`}
+            onClick={() => setActiveTab("roles")}
+          >
+            <Shield size={15} />
+            <span>Roles</span>
+            {personas.length > 0 && <span className="tab-badge">{personas.length}</span>}
           </button>
         </nav>
 
@@ -585,7 +672,7 @@ export default function App() {
 
               <form className="chat-composer" onSubmit={handleSubmit}>
                 <textarea
-                  rows={1}
+                  rows={2}
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={handleComposerKeyDown}
@@ -593,10 +680,69 @@ export default function App() {
                   aria-label="Ask a question"
                   disabled={loading}
                 />
-                <button type="submit" className="btn-primary" disabled={loading || !input.trim()}>
-                  <Send size={15} />
-                  <span>{loading ? "Thinking..." : "Send"}</span>
-                </button>
+                <div className="composer-toolbar">
+                  <div className="persona-picker" ref={personaPickerRef}>
+                    <button
+                      type="button"
+                      className={`persona-pill-btn ${personaMenuOpen ? "persona-pill-open" : ""}`}
+                      onClick={() => setPersonaMenuOpen((prev) => !prev)}
+                      disabled={loading || personas.length === 0}
+                      aria-haspopup="listbox"
+                      aria-expanded={personaMenuOpen}
+                      aria-label="Select persona role"
+                      title={activePersona?.description || "Select role before sending"}
+                    >
+                      <PersonaIcon iconKey={activePersona?.icon} size={14} />
+                      <span>{activePersona ? activePersona.name : "Role"}</span>
+                      <ChevronUp
+                        size={13}
+                        className={`persona-chevron ${personaMenuOpen ? "persona-chevron-open" : ""}`}
+                      />
+                    </button>
+
+                    {personaMenuOpen && personas.length > 0 && (
+                      <div
+                        className="persona-menu"
+                        role="listbox"
+                        aria-label="Available personas"
+                      >
+                        <div className="persona-menu-header">Select role for next message</div>
+                        {personas.map((p) => {
+                          const isCurrent = activePersona?.id === p.id;
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              role="option"
+                              aria-selected={isCurrent}
+                              className={`persona-option ${isCurrent ? "persona-option-active" : ""}`}
+                              onClick={() => {
+                                setSelectedPersonaId(p.id);
+                                setPersonaMenuOpen(false);
+                              }}
+                            >
+                              <span className="persona-option-icon">
+                                <PersonaIcon iconKey={p.icon} size={15} />
+                              </span>
+                              <span className="persona-option-text">
+                                <span className="persona-option-name">{p.name}</span>
+                                <span className="persona-option-desc">{p.description}</span>
+                              </span>
+                              {isCurrent && (
+                                <Check size={14} className="persona-option-check" />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  <button type="submit" className="btn-primary" disabled={loading || !input.trim()}>
+                    <Send size={15} />
+                    <span>{loading ? "Thinking..." : "Send"}</span>
+                  </button>
+                </div>
               </form>
             </div>
           </div>
@@ -629,6 +775,17 @@ export default function App() {
             onGoToChat={() => setActiveTab("chat")}
           />
           )}
+
+        {activeTab === "roles" && (
+          <RolesView
+            personas={personas}
+            activePersonaId={activePersona?.id || selectedPersonaId}
+            onUsePersona={(personaId) => {
+              setSelectedPersonaId(personaId);
+              setActiveTab("chat");
+            }}
+          />
+        )}
         </ErrorBoundary>
       </main>
     </div>
