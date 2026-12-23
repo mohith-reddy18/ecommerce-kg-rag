@@ -21,7 +21,7 @@ class PostgresCheckpointManager:
         self,
         config: PostgresConfig | None = None,
         min_size: int = 1,
-        max_size: int = 5,
+        max_size: int = 3,
     ) -> None:
         self.config = config or load_postgres_config(readonly=False)
         self._min_size = min_size

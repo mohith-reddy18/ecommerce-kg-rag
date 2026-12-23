@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
 from typing import Any, TypeVar
 
@@ -93,6 +94,8 @@ class LangChainGroqRunner:
     ) -> None:
         self._legacy_client = groq_client
         self._injected_chat_model = chat_model
+        self._model_lock = threading.Lock()
+        self._chat_models: dict[float, Any] = {}
         if groq_client is not None:
             self.model = groq_client.model
             self.timeout = groq_client.timeout
@@ -113,14 +116,21 @@ class LangChainGroqRunner:
     def _build_chat_model(self, temperature: float) -> Any:
         if self._injected_chat_model is not None:
             return self._injected_chat_model
-        api_key = get_groq_api_key()
-        return ChatGroq(
-            model=self.model,
-            api_key=api_key,
-            temperature=temperature,
-            timeout=self.timeout,
-            max_retries=0,
-        )
+        key = float(temperature)
+        with self._model_lock:
+            cached = self._chat_models.get(key)
+            if cached is not None:
+                return cached
+            api_key = get_groq_api_key()
+            client = ChatGroq(
+                model=self.model,
+                api_key=api_key,
+                temperature=temperature,
+                timeout=self.timeout,
+                max_retries=0,
+            )
+            self._chat_models[key] = client
+            return client
 
     def _compute_wait(self, exc: Exception, attempt: int) -> tuple[float, float | None]:
         suggested = extract_rate_limit_wait_seconds(exc)

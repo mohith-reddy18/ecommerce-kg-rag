@@ -8,6 +8,7 @@ from typing import Any
 
 from langgraph.graph import END, START, StateGraph
 
+from api.memory_monitor import log_memory_stage
 from nl2sql.answer_generator import GroqAnswerGenerator
 from nl2sql.sql_generator import GroqSQLGenerator
 from orchestration.state import (
@@ -143,12 +144,16 @@ class EcommerceRAGWorkflow:
         elapsed_ms = (time.monotonic() - t0) * 1000.0
         timings = dict(state.get("timings") or {})
         timings["retrieval_ms"] = round(elapsed_ms, 2)
+        log_memory_stage(
+            "workflow.retrieve_context",
+            extra=f"tables={len(tables)}, rels={len(relationships)}",
+        )
 
         return {
             "retrieved_context": retrieval.prompt_context,
             "retrieved_tables": tables,
             "relevant_relationships": relationships,
-            "semantic_hits": semantic_hits,
+            "semantic_hits": [],  # Omit unused hit list to keep LangGraph checkpoints lean.
             "sufficient_context": sufficient,
             "timings": timings,
             "unanswerable_reason": (
@@ -175,6 +180,7 @@ class EcommerceRAGWorkflow:
         elapsed_ms = (time.monotonic() - t0) * 1000.0
         timings = dict(state.get("timings") or {})
         timings["sql_gen_ms"] = round(timings.get("sql_gen_ms", 0.0) + elapsed_ms, 2)
+        log_memory_stage("workflow.generate_sql", extra=f"answerable={res.answerable}")
 
         return {
             "answerable": res.answerable,
@@ -206,6 +212,10 @@ class EcommerceRAGWorkflow:
         exec_result = executor.execute(validated)
         timings = dict(state.get("timings") or {})
         timings["sql_exec_ms"] = round(exec_result.duration_ms, 2)
+        log_memory_stage(
+            "workflow.validate_and_execute",
+            extra=f"success={exec_result.success}, rows={exec_result.row_count}",
+        )
 
         if not exec_result.success:
             return {
@@ -297,6 +307,7 @@ class EcommerceRAGWorkflow:
         elapsed_ms = (time.monotonic() - t0) * 1000.0
         timings = dict(state.get("timings") or {})
         timings["answer_ms"] = round(elapsed_ms, 2)
+        log_memory_stage("workflow.generate_answer", extra=f"citations={len(citations)}")
 
         return {
             "answer": answer_text,

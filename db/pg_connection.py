@@ -211,7 +211,7 @@ class PostgresPoolManager:
         readonly: bool = False,
         config: PostgresConfig | None = None,
         min_size: int = 1,
-        max_size: int = 5,
+        max_size: int = 3,
         connect_timeout: float = 5.0,
     ) -> None:
         self.readonly = readonly

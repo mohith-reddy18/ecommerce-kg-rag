@@ -363,6 +363,43 @@ class FrontendAndDeploymentAuditTests(unittest.TestCase):
         self.assertEqual(bad_post.status_code, 403)
         svc.close()
 
+    def test_memory_monitor_embedder_singleton_and_chatgroq_reuse(self) -> None:
+        from api.memory_monitor import get_process_memory_mb, log_memory_stage
+        from embeddings.embedder import SchemaEmbedder, _SHARED_MODELS
+        from nl2sql.langchain_groq import LangChainGroqRunner
+
+        cur_mb, peak_mb = get_process_memory_mb()
+        self.assertIsNotNone(cur_mb)
+        self.assertGreater(cur_mb or 0.0, 0.0)
+        self.assertGreaterEqual(peak_mb or 0.0, cur_mb or 0.0)
+        log_memory_stage("unit.test", extra="ok")
+
+        # Verify shared model cache reuses loaded SentenceTransformer instance without reloading
+        sentinel = type(
+            "StubST",
+            (),
+            {
+                "get_sentence_embedding_dimension": lambda self: 3,
+                "encode": lambda self, texts, **kw: [[0.1, 0.2, 0.3] for _ in texts],
+            },
+        )()
+        with patch.dict(_SHARED_MODELS, {"stub-mini-lm": sentinel}):
+            e1 = SchemaEmbedder(model_name="stub-mini-lm")
+            e2 = SchemaEmbedder(model_name="stub-mini-lm")
+            self.assertIs(e1._model, e2._model)
+
+        # Verify LangChainGroqRunner caches ChatGroq clients per temperature
+        runner = LangChainGroqRunner(model="openai/gpt-oss-20b")
+        with patch("nl2sql.langchain_groq.get_groq_api_key", return_value="gsk_test_dummy"), patch(
+            "nl2sql.langchain_groq.ChatGroq",
+            side_effect=lambda **kw: {"temp": kw["temperature"], "id": object()},
+        ):
+            m1 = runner._build_chat_model(0.0)
+            m2 = runner._build_chat_model(0.0)
+            m3 = runner._build_chat_model(0.1)
+            self.assertIs(m1, m2)
+            self.assertIsNot(m1, m3)
+
 
 if __name__ == "__main__":
     unittest.main()

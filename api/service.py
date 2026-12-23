@@ -10,6 +10,7 @@ import weakref
 from typing import Any
 
 from api.config import AppSettings, load_settings
+from api.memory_monitor import log_memory_stage
 from api.schemas import (
     ChatRequest,
     ChatResponse,
@@ -113,6 +114,7 @@ class EcommerceRAGService:
         self._answer_generator = answer_generator
         self._sql_validator = sql_validator
         self._sql_executor = sql_executor
+        self._component_lock = threading.Lock()
         self._thread_locks_guard = threading.Lock()
         self._thread_locks: weakref.WeakValueDictionary[str, threading.Lock] = (
             weakref.WeakValueDictionary()
@@ -239,40 +241,43 @@ class EcommerceRAGService:
                     self._vector_store._neo4j_conn = None
 
     def _get_retriever(self) -> HybridRetriever:
-        if self._retriever is None:
-            embedder = SchemaEmbedder(model_name=self.settings.embedding_model)
-            vector_store = self._get_vector_store(embedding_dimension=embedder.embedding_dimension)
-            neo4j_conn = None
-            try:
-                neo4j_conn = self._get_neo4j_conn()
-            except (Neo4jConfigError, Neo4jConnectionError):
+        with self._component_lock:
+            if self._retriever is None:
+                embedder = SchemaEmbedder(model_name=self.settings.embedding_model)
+                vector_store = self._get_vector_store(embedding_dimension=embedder.embedding_dimension)
                 neo4j_conn = None
-            self._retriever = HybridRetriever(
-                embedder=embedder,
-                vector_store=vector_store,
-                neo4j_conn=neo4j_conn,
-                table_index_name=self.settings.neo4j_table_vector_index,
-                column_index_name=self.settings.neo4j_column_vector_index,
-            )
-        elif (
-            hasattr(self._retriever, "_neo4j_conn")
-            and self._retriever._neo4j_conn is None
-            and self._neo4j_conn is not None
-        ):
-            self._retriever._neo4j_conn = self._neo4j_conn
-            if getattr(self._retriever, "_vector_store", None) is not None:
-                self._retriever._vector_store._neo4j_conn = self._neo4j_conn
-        return self._retriever
+                try:
+                    neo4j_conn = self._get_neo4j_conn()
+                except (Neo4jConfigError, Neo4jConnectionError):
+                    neo4j_conn = None
+                self._retriever = HybridRetriever(
+                    embedder=embedder,
+                    vector_store=vector_store,
+                    neo4j_conn=neo4j_conn,
+                    table_index_name=self.settings.neo4j_table_vector_index,
+                    column_index_name=self.settings.neo4j_column_vector_index,
+                )
+            elif (
+                hasattr(self._retriever, "_neo4j_conn")
+                and self._retriever._neo4j_conn is None
+                and self._neo4j_conn is not None
+            ):
+                self._retriever._neo4j_conn = self._neo4j_conn
+                if getattr(self._retriever, "_vector_store", None) is not None:
+                    self._retriever._vector_store._neo4j_conn = self._neo4j_conn
+            return self._retriever
 
     def _get_sql_generator(self) -> GroqSQLGenerator:
-        if self._sql_generator is None:
-            self._sql_generator = GroqSQLGenerator()
-        return self._sql_generator
+        with self._component_lock:
+            if self._sql_generator is None:
+                self._sql_generator = GroqSQLGenerator()
+            return self._sql_generator
 
     def _get_answer_generator(self) -> GroqAnswerGenerator:
-        if self._answer_generator is None:
-            self._answer_generator = GroqAnswerGenerator()
-        return self._answer_generator
+        with self._component_lock:
+            if self._answer_generator is None:
+                self._answer_generator = GroqAnswerGenerator()
+            return self._answer_generator
 
     def _get_sql_validator(self) -> SQLValidator:
         if self._sql_validator is None:
@@ -623,6 +628,7 @@ class EcommerceRAGService:
     ) -> ChatResponse:
         """Execute stateful LangGraph RAG workflow and persist turn messages cleanly."""
         pipeline_start = time.monotonic()
+        log_memory_stage("chat.start")
         store = self._get_conversation_store()
         active_session_id = session_id or store.ensure_session(None)[0]
 
@@ -719,6 +725,7 @@ class EcommerceRAGService:
                 assistant_metadata=response_obj.model_dump(),
                 client_request_id=request.client_request_id,
             )
+            log_memory_stage("chat.end", extra=f"thread={active_thread_id}")
             return response_obj
 
     def close(self) -> None:
