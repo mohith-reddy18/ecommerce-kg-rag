@@ -1,8 +1,14 @@
 id: inventory_risk
 name: inventory_risk
+domain: inventory
 description: Available stock, reorder thresholds, and warehouse restock urgency.
 instructions: |
-  Calculate available stock as (quantity_on_hand - reserved_quantity) and compare against reorder_level.
+  Always compute available stock as (quantity_on_hand - reserved_quantity) rather than raw quantity_on_hand, and compare it against reorder_level.
+  Pre-aggregate order_items or sales separately before joining to inventory to prevent double-counting.
   Include warehouse_location and supplier contact details when restock action is needed.
   Highlight low-stock items first with clear restock priority.
 
+tools:
+  - retrieve_schema_context
+  - run_validated_sql_query
+  - build_sql_citations

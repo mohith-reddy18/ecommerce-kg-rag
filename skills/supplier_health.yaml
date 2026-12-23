@@ -1,8 +1,13 @@
 id: supplier_health
 name: supplier_health
+domain: inventory
 description: Supplier performance, country distribution, ratings, and product coverage.
 instructions: |
   Aggregate product sales, inventory, and review metrics per product before rolling up to suppliers.
   Include supplier country, contact name/email, and rating when helpful.
   Present suppliers sorted by the requested operational metric.
 
+tools:
+  - search_similar_tables
+  - retrieve_schema_context
+  - run_validated_sql_query

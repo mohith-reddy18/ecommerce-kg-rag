@@ -23,13 +23,21 @@ class RAGState(TypedDict, total=False):
     session_id: str
     conversation_history: list[dict[str, str]]
 
-    # Persona & tool-loaded skills
+    # Persona & tool-loaded skills (separate from RBAC bounds below)
     persona: str
     persona_name: str
     persona_description: str
+    persona_domains: list[str]
     loaded_skills: list[str]
     loaded_skill_instructions: str
+    unlocked_tools: list[str]
+    skill_tool_owners: dict[str, str]
     skill_tool_calls: list[dict[str, Any]]
+    agent_tool_calls: list[dict[str, Any]]
+    agent_executed_sql: bool
+    # Effective RBAC data bounds for this turn (always freshly set; never inherited from checkpoints)
+    authorized_allowed_tables: list[str] | None
+    authorized_blocked_columns: list[str]
 
     # Retrieval context
     retrieved_context: str
@@ -66,9 +74,12 @@ def build_initial_turn_state(
     thread_id: str,
     session_id: str,
     conversation_history: list[dict[str, str]] | None = None,
-    persona: str = "admin",
-    persona_name: str = "Admin",
+    persona: str = "overall_bi",
+    persona_name: str = "Overall Business Intelligence",
     persona_description: str = "",
+    persona_domains: list[str] | None = None,
+    authorized_allowed_tables: list[str] | None = None,
+    authorized_blocked_columns: list[str] | None = None,
 ) -> RAGState:
     """Reset all per-turn fields explicitly so checkpointed state never leaks between turns."""
     return RAGState(
@@ -79,9 +90,18 @@ def build_initial_turn_state(
         persona=persona,
         persona_name=persona_name,
         persona_description=persona_description,
+        persona_domains=list(persona_domains or []),
         loaded_skills=[],
         loaded_skill_instructions="",
+        unlocked_tools=[],
+        skill_tool_owners={},
         skill_tool_calls=[],
+        agent_tool_calls=[],
+        agent_executed_sql=False,
+        authorized_allowed_tables=(
+            list(authorized_allowed_tables) if authorized_allowed_tables is not None else None
+        ),
+        authorized_blocked_columns=list(authorized_blocked_columns or []),
         retrieved_context="",
         retrieved_tables=[],
         relevant_relationships=[],

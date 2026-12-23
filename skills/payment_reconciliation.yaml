@@ -1,8 +1,14 @@
 id: payment_reconciliation
 name: payment_reconciliation
+domain: sales
 description: Payment method, status, transaction reference, and order-total matching.
 instructions: |
   Use LEFT JOIN from orders to payments so unpaid or pending orders stay visible.
-  Compare payments.amount against orders.total_amount to flag any mismatch.
+  Distinguish payments.payment_status (payment lifecycle, e.g. completed/pending/failed) from orders.status and shipments.shipment_status.
+  Compare payments.amount against orders.total_amount to flag any mismatch, and report honestly if no failed payments exist.
   Keep answers precise on statuses, methods, and exact amounts.
 
+tools:
+  - retrieve_schema_context
+  - run_validated_sql_query
+  - build_sql_citations

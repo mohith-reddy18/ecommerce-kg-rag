@@ -1,8 +1,13 @@
 id: catalog_hierarchy
 name: catalog_hierarchy
+domain: products
 description: Parent-child category trees and subcategory revenue or stock roll-ups.
 instructions: |
   Self-join categories via parent_category_id to map subcategories to top-level parents using COALESCE(parent.name, child.name).
   Pre-aggregate product metrics before rolling up to parent categories.
   Clearly indicate which subcategories roll into each parent.
 
+tools:
+  - search_similar_tables
+  - retrieve_schema_context
+  - run_validated_sql_query

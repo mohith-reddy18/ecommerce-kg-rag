@@ -1,8 +1,12 @@
 id: active_offers
 name: active_offers
+domain: marketing
 description: Active public coupon codes, discount terms, and minimum order requirements.
 instructions: |
   Query coupons only and filter coupons.is_active = 1 by default.
   Clearly state the coupon code, discount type/value, minimum order amount, and validity dates.
   Write friendly shopper guidance without referencing internal tables.
 
+tools:
+  - search_similar_tables
+  - run_validated_sql_query

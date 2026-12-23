@@ -1,7 +1,12 @@
 id: review_summary
 name: review_summary
+domain: products
 description: Public product ratings, review counts, and shopper feedback highlights.
 instructions: |
   Join products and reviews only; do not query customer contact info or private order tables.
   Summarize average rating, review count, and key feedback themes in friendly language.
 
+tools:
+  - search_similar_columns
+  - retrieve_schema_context
+  - run_validated_sql_query

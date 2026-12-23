@@ -1,8 +1,13 @@
 id: promotion_audit
 name: promotion_audit
+domain: marketing
 description: Coupon usage, discount applied, and promotional effectiveness.
 instructions: |
   Join orders -> order_coupons -> coupons to measure discount_applied vs order total.
   Remember integer 0/1 flags such as coupons.is_active are numeric, not booleans.
   Summarize coupon code, usage count, and total savings concisely.
 
+tools:
+  - retrieve_schema_context
+  - run_validated_sql_query
+  - build_sql_citations

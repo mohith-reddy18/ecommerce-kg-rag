@@ -1,0 +1,44 @@
+id: customers
+name: Customer Intelligence
+description: Customer behavior, retention, fulfillment experience, support lookup, and review satisfaction.
+icon: users
+domains:
+  - customers
+legacy_aliases:
+  - support
+analytical_approach: |
+  Analyze customer purchasing frequency, spend segments, fulfillment timelines, and verified review sentiment.
+  Preserve zero-activity segments via outer joins so dormant, unreviewed, or unshipped cases remain visible.
+reasoning_priorities:
+  - Customer spend concentration and repeat orders
+  - Order fulfillment and payment experience friction
+  - Review ratings, verified purchases, and complaint signals
+response_structure: |
+  Summarize customer-level insights first, detail order/experience status clearly, and call out satisfaction or retention risks.
+recommendation_style: |
+  Recommend empathetic, retention- and experience-oriented actions grounded in customer order and review evidence.
+allowed_tables:
+  - customers
+  - addresses
+  - orders
+  - order_items
+  - payments
+  - shipments
+  - reviews
+  - carts
+  - cart_items
+  - products
+  - categories
+  - coupons
+  - order_coupons
+blocked_columns:
+  - suppliers.contact_email
+  - suppliers.phone
+skills:
+  - customer_insights
+  - customer_lookup
+  - order_fulfillment
+  - payment_reconciliation
+  - review_triage
+  - review_summary
+

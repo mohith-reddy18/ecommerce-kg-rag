@@ -136,9 +136,14 @@ class ProductionSecurityTests(unittest.TestCase):
 
     def test_deny_by_default_persona_authorization_in_production(self) -> None:
         with patch.dict("os.environ", {"APP_ENV": "production"}, clear=False):
-            os_env = {"APP_ENV": "production", "ALLOW_PERSONA_SWITCHING": "", "AUTHORIZED_PERSONAS": ""}
+            os_env = {
+                "APP_ENV": "production",
+                "ALLOW_PERSONA_SWITCHING": "",
+                "AUTHORIZED_PERSONAS": "",
+                "RBAC_ALLOWED_TABLES": "",
+            }
             with patch.dict("os.environ", os_env):
-                self.assertEqual(resolve_authorized_persona_ids(self.registry), frozenset({"customer"}))
+                self.assertEqual(resolve_authorized_persona_ids(self.registry), frozenset({"products"}))
                 svc = self._make_stub_service()
                 app = create_app(
                     service=svc,
@@ -148,22 +153,24 @@ class ProductionSecurityTests(unittest.TestCase):
 
                 p_res = client.get("/api/personas")
                 self.assertEqual(p_res.status_code, 200)
-                self.assertEqual([p["id"] for p in p_res.json()["personas"]], ["customer"])
-                self.assertEqual(p_res.json()["default_persona_id"], "customer")
+                self.assertEqual([p["id"] for p in p_res.json()["personas"]], ["products"])
+                self.assertEqual(p_res.json()["default_persona_id"], "products")
 
-                # Privilege escalation attempt via frontend persona field is blocked with HTTP 403.
-                esc = client.post("/api/chat", json={"question": "Show emails", "persona": "admin"})
+                # Privilege escalation attempt via frontend persona field (or legacy 'admin') is blocked with 403.
+                esc = client.post("/api/chat", json={"question": "Show emails", "persona": "overall_bi"})
                 self.assertEqual(esc.status_code, 403)
+                esc_legacy = client.post("/api/chat", json={"question": "Show emails", "persona": "admin"})
+                self.assertEqual(esc_legacy.status_code, 403)
 
-                ok = client.post("/api/chat", json={"question": "Show products", "persona": "customer"})
+                ok = client.post("/api/chat", json={"question": "Show products", "persona": "products"})
                 self.assertEqual(ok.status_code, 200)
-                self.assertEqual(ok.json()["persona"], "customer")
+                self.assertEqual(ok.json()["persona"], "products")
 
-            with patch.dict("os.environ", {"AUTHORIZED_PERSONAS": "customer,sales", "ALLOW_PERSONA_SWITCHING": ""}):
+            with patch.dict("os.environ", {"AUTHORIZED_PERSONAS": "products,sales", "ALLOW_PERSONA_SWITCHING": ""}):
                 principal = resolve_request_principal("sid-1", self.registry)
-                self.assertEqual(principal.authorized_personas, frozenset({"customer", "sales"}))
+                self.assertEqual(principal.authorized_personas, frozenset({"products", "sales"}))
                 with self.assertRaises(PersonaAuthorizationError):
-                    authorize_persona(principal, "admin", self.registry)
+                    authorize_persona(principal, "overall_bi", self.registry)
 
     def test_pydantic_yaml_registry_rejects_malformed_duplicate_and_oversized_configs(self) -> None:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
@@ -280,13 +287,14 @@ class ProductionSecurityTests(unittest.TestCase):
                 return AIMessage(content="Done.", tool_calls=[])
 
         sel_m = RoleSkillSelector(registry=self.registry, chat_model=_MalformedArgLLM())
-        res_m = sel_m.select_skills(persona=self.registry.get_persona("customer"), question="Hi")
+        res_m = sel_m.select_skills(persona=self.registry.get_persona("products"), question="Hi")
         self.assertEqual(res_m.loaded_skills, [])
         self.assertEqual(res_m.tool_calls[0]["status"], "invalid_args")
 
     def test_ast_sql_validator_nested_subqueries_wildcards_correlated_and_union_attacks(self) -> None:
         sales = self.registry.get_persona("sales")
-        customer = self.registry.get_persona("customer")
+        products = self.registry.get_persona("products")
+        public_only = frozenset({"categories", "products", "reviews", "coupons"})
 
         # Nested subquery leaking blocked column must be rejected
         nested_attacks = [
@@ -305,30 +313,30 @@ class ProductionSecurityTests(unittest.TestCase):
                         role_name=sales.name,
                     )
 
-        # Cross-role nested subquery inside Customer role must be rejected
+        # Cross-role nested subquery inside restricted public catalog scope must be rejected
         with self.assertRaises(SQLValidationError):
             self.validator.validate(
                 "SELECT p.name FROM products p WHERE p.product_id IN (SELECT product_id FROM order_items)",
-                allowed_tables=customer.allowed_tables,
-                blocked_columns=customer.blocked_columns,
-                role_name=customer.name,
+                allowed_tables=public_only,
+                blocked_columns=products.blocked_columns,
+                role_name=products.name,
             )
 
         # Valid correlated EXISTS + COUNT(*) + aliased CTE pass cleanly
         ok_corr = self.validator.validate(
             "SELECT p.name FROM products p "
             "WHERE EXISTS (SELECT 1 FROM reviews r WHERE r.product_id = p.product_id)",
-            allowed_tables=customer.allowed_tables,
-            blocked_columns=customer.blocked_columns,
-            role_name=customer.name,
+            allowed_tables=public_only,
+            blocked_columns=products.blocked_columns,
+            role_name=products.name,
         )
         self.assertEqual(ok_corr.referenced_tables, ["products", "reviews"])
 
         ok_cnt = self.validator.validate(
             "SELECT COUNT(*) AS cnt FROM products p",
-            allowed_tables=customer.allowed_tables,
-            blocked_columns=customer.blocked_columns,
-            role_name=customer.name,
+            allowed_tables=public_only,
+            blocked_columns=products.blocked_columns,
+            role_name=products.name,
         )
         self.assertEqual(ok_cnt.referenced_tables, ["products"])
 
@@ -336,29 +344,39 @@ class ProductionSecurityTests(unittest.TestCase):
         svc = self._make_stub_service()
         store = svc._get_conversation_store()
         sid, _ = store.ensure_session(None)
-        t_cust = store.create_thread(sid, title="Customer Thread")
-        t_adm = store.create_thread(sid, title="Admin Thread")
-        p_cust = resolve_request_principal(sid, self.registry, authorized_personas=frozenset({"customer"}))
-        p_adm = resolve_request_principal(sid, self.registry, authorized_personas=frozenset({"admin"}))
+        t_prod = store.create_thread(sid, title="Products Thread")
+        t_bi = store.create_thread(sid, title="BI Thread")
+        p_prod = resolve_request_principal(
+            sid,
+            self.registry,
+            authorized_personas=frozenset({"products"}),
+            allowed_tables=frozenset({"categories", "products", "reviews", "coupons"}),
+        )
+        p_bi = resolve_request_principal(
+            sid,
+            self.registry,
+            authorized_personas=frozenset({"overall_bi"}),
+            allowed_tables=None,
+        )
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             f1 = pool.submit(
                 svc.chat,
-                ChatRequest(question="Show products", thread_id=t_cust.thread_id, persona="customer"),
+                ChatRequest(question="Show products", thread_id=t_prod.thread_id, persona="products"),
                 session_id=sid,
-                principal=p_cust,
+                principal=p_prod,
             )
             f2 = pool.submit(
                 svc.chat,
-                ChatRequest(question="Show customers", thread_id=t_adm.thread_id, persona="admin"),
+                ChatRequest(question="Show customers", thread_id=t_bi.thread_id, persona="overall_bi"),
                 session_id=sid,
-                principal=p_adm,
+                principal=p_bi,
             )
             r1 = f1.result(timeout=10)
             r2 = f2.result(timeout=10)
 
-        self.assertEqual(r1.persona, "customer")
-        self.assertEqual(r2.persona, "admin")
+        self.assertEqual(r1.persona, "products")
+        self.assertEqual(r2.persona, "overall_bi")
         self.assertEqual(r1.retrieved_tables[0].table_name, "products")
         self.assertEqual(r2.retrieved_tables[0].table_name, "customers")
 

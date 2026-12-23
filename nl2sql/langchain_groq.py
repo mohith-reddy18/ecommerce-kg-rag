@@ -250,3 +250,24 @@ class LangChainGroqRunner:
             f"after {self.max_retries} attempts: {last_error}"
         ) from last_error
 
+    def stream_text(
+        self,
+        *,
+        prompt: ChatPromptTemplate,
+        prompt_inputs: dict[str, Any],
+        temperature: float = 0.1,
+    ):
+        """Yield progressive text chunks from cached ChatGroq.stream()."""
+        formatted_messages = prompt.format_messages(**prompt_inputs)
+        chat_model = self._build_chat_model(temperature=temperature)
+        for chunk in chat_model.stream(formatted_messages):
+            content = getattr(chunk, "content", None)
+            if isinstance(content, str) and content:
+                yield content
+            elif isinstance(content, list):
+                for part in content:
+                    if isinstance(part, dict) and isinstance(part.get("text"), str) and part["text"]:
+                        yield part["text"]
+                    elif isinstance(part, str) and part:
+                        yield part
+

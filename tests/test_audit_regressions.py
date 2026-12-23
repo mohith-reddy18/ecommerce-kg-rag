@@ -408,6 +408,70 @@ class FrontendAndDeploymentAuditTests(unittest.TestCase):
             self.assertIs(m1, m2)
             self.assertIsNot(m1, m3)
 
+    def test_service_lazy_getters_do_not_deadlock(self) -> None:
+        import threading
+
+        svc = EcommerceRAGService(conversation_store=InMemoryConversationStore())
+        errors: list[BaseException] = []
+
+        def _call_getters() -> None:
+            try:
+                selector = svc._get_skill_selector()
+                self.assertIsNotNone(selector)
+                with patch("nl2sql.langchain_groq.get_groq_api_key", return_value="gsk_test_dummy"), patch(
+                    "nl2sql.langchain_groq.ChatGroq",
+                    return_value=object(),
+                ):
+                    model = svc._get_agent_chat_model()
+                self.assertIsNotNone(model)
+            except BaseException as exc:  # pragma: no cover - captured for assertion
+                errors.append(exc)
+
+        t = threading.Thread(target=_call_getters, daemon=True)
+        t.start()
+        t.join(timeout=5.0)
+        self.assertFalse(t.is_alive(), "EcommerceRAGService lazy getters deadlocked on _component_lock")
+        self.assertEqual(errors, [])
+
+    def test_sse_emitter_sanitizes_activity_but_preserves_completed_response(self) -> None:
+        from api.events import EventStreamEmitter
+
+        emitter = EventStreamEmitter(thread_id="t-1")
+        # Intermediate events stay redacted and clipped
+        activity = emitter.emit(
+            "tool.completed",
+            stage="tool",
+            status="completed",
+            data={"email": "secret@example.com", "summary": "x" * 300},
+        )
+        assert activity is not None
+        self.assertEqual(activity.data["email"], "[REDACTED]")
+        self.assertTrue(activity.data["summary"].endswith("..."))
+        self.assertLess(len(activity.data["summary"]), 210)
+
+        # Final request.completed payload keeps full answer, >25 rows, and authorized query columns
+        long_answer = "A" * 450
+        rows = [{"customer_id": i, "email": f"user{i}@example.com"} for i in range(30)]
+        completed = emitter.emit(
+            "request.completed",
+            stage="request",
+            status="completed",
+            data={"response": {"answer": long_answer, "query_results": {"rows": rows}}},
+            persist=False,
+            sanitize=False,
+        )
+        assert completed is not None
+        resp = completed.data["response"]
+        self.assertEqual(resp["answer"], long_answer)
+        self.assertEqual(len(resp["query_results"]["rows"]), 30)
+        self.assertEqual(resp["query_results"]["rows"][0]["email"], "user0@example.com")
+
+        # Token events are not clipped mid-chunk
+        big_chunk = "Z" * 260
+        tok = emitter.emit_token("answer.token", stage="answer", text=big_chunk)
+        assert tok is not None
+        self.assertEqual(tok.data["delta"], big_chunk)
+
 
 if __name__ == "__main__":
     unittest.main()

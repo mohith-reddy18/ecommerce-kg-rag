@@ -26,8 +26,28 @@ def _emit_log(level: int, event: str, **fields: Any) -> None:
 
     log_event(logger, level, event, **fields)
 
-MAX_TOOL_ROUNDS = 2
-MAX_TOTAL_TOOL_CALLS = 4
+
+def _emit_stream(event_type: str, *, stage: str, status: str, data: dict[str, Any] | None = None) -> None:
+    """Lazy SSE event publish when an active EventStreamEmitter is attached to the request."""
+    try:
+        from api.events import emit_active_event
+
+        emit_active_event(event_type, stage=stage, status=status, data=data)
+    except Exception:
+        pass
+
+
+def _is_stream_cancelled() -> bool:
+    try:
+        from api.events import get_active_emitter
+
+        emitter = get_active_emitter()
+        return emitter.is_cancelled() if emitter is not None else False
+    except Exception:
+        return False
+
+MAX_TOOL_ROUNDS = 3
+MAX_TOTAL_TOOL_CALLS = 8
 DEFAULT_SKILL_TIMEOUT_SECONDS = 12.0
 DEFAULT_SKILL_TRANSIENT_RETRIES = 2
 _SAFE_SKILL_SLUG_RE = re.compile(r"^[a-z][a-z0-9_]{1,47}$")
@@ -61,6 +81,8 @@ class SkillSelectionResult:
 
     loaded_skills: list[str] = field(default_factory=list)
     loaded_instructions: str = ""
+    unlocked_tools: list[str] = field(default_factory=list)
+    skill_tool_owners: dict[str, str] = field(default_factory=dict)
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     fallback_used: bool = False
     failure_reason: str | None = None
@@ -117,8 +139,10 @@ def build_role_skill_tools(
         return json.dumps(
             {
                 "name": skill.name,
+                "domain": skill.domain,
                 "description": skill.description,
                 "instructions": skill.instructions,
+                "unlocked_tools": list(skill.tools),
             },
             ensure_ascii=False,
         )
@@ -207,16 +231,25 @@ class RoleSkillSelector:
         tools, tool_map = build_role_skill_tools(registry, persona.id)
         deadline = t0 + self._timeout_seconds
 
-        # Initial prompt intentionally carries ONLY role name + short description (no skill list/bodies).
+        # Initial prompt intentionally carries ONLY persona name + short description + domain count
+        # (no skill names, skill descriptions, or skill bodies up front).
+        is_cross_domain = len(persona.domains) > 1
+        cross_domain_hint = (
+            "Because this is a cross-domain persona, carefully check ALL domains mentioned in the question "
+            "and call `load_skill` in parallel in the same turn for every relevant domain skill (not just the first one). "
+            if is_cross_domain
+            else ""
+        )
         messages: list[BaseMessage] = [
             SystemMessage(
                 content=(
-                    f"Active role: {persona.name} — {persona.description}\n"
-                    "Decide whether specialized guidance would help answer the user's question. "
-                    "If so, call `list_role_skills` first to inspect available skill names and short "
-                    "descriptions, then call `load_skill(skill_name)` only for the skill(s) you "
-                    "actually need. Do not answer the question yourself; once needed skills are "
-                    "loaded (or if none are needed), reply briefly with 'Done.'"
+                    f"Active persona: {persona.name} — {persona.description}\n"
+                    "Decide whether specialized domain skill playbooks would help answer the user's question. "
+                    "If so, call `list_role_skills` first to inspect available skill names, domains, and short "
+                    f"descriptions, then call `load_skill(skill_name)` only for the skill(s) you actually need. "
+                    f"{cross_domain_hint}"
+                    "Do not answer the question yourself; once needed skills are loaded (or if none are needed), "
+                    "reply briefly with 'Done.'"
                 )
             ),
             HumanMessage(content=cleaned),
@@ -224,16 +257,51 @@ class RoleSkillSelector:
 
         loaded_order: list[str] = []
         loaded_blocks: list[str] = []
+        unlocked_tools: list[str] = []
+        skill_tool_owners: dict[str, str] = {}
         tool_calls_log: list[dict[str, Any]] = []
         total_executed = 0
 
+        _emit_stream(
+            "skill.discovery_started",
+            stage="skill",
+            status="running",
+            data={"persona": persona.name},
+        )
+
         try:
             llm_with_tools = self._get_chat_model().bind_tools(tools)
-            for _round in range(self._max_rounds):
-                if time.monotonic() >= deadline or total_executed >= self._max_tool_calls:
+            for round_idx in range(self._max_rounds):
+                if _is_stream_cancelled() or time.monotonic() >= deadline or total_executed >= self._max_tool_calls:
                     break
 
-                ai_msg = self._invoke_with_bounded_retry(llm_with_tools, messages, deadline)
+                _emit_stream(
+                    "model.started",
+                    stage="model",
+                    status="running",
+                    data={"purpose": "skill_selection", "round": round_idx + 1},
+                )
+                m_t0 = time.monotonic()
+                try:
+                    ai_msg = self._invoke_with_bounded_retry(llm_with_tools, messages, deadline)
+                    _emit_stream(
+                        "model.completed",
+                        stage="model",
+                        status="completed",
+                        data={
+                            "purpose": "skill_selection",
+                            "round": round_idx + 1,
+                            "duration_ms": round((time.monotonic() - m_t0) * 1000.0, 2),
+                        },
+                    )
+                except Exception as m_exc:
+                    _emit_stream(
+                        "model.failed",
+                        stage="model",
+                        status="failed",
+                        data={"purpose": "skill_selection", "error": type(m_exc).__name__},
+                    )
+                    raise
                 messages.append(ai_msg)
 
                 calls = getattr(ai_msg, "tool_calls", None) or []
@@ -256,12 +324,51 @@ class RoleSkillSelector:
                     t_id = str(tc.get("id") or f"call-{total_executed}")
                     tool_fn = tool_map.get(t_name)
 
+                    safe_req_args = (
+                        {"skill_name": str(t_args.get("skill_name", ""))[:48]}
+                        if t_name == "load_skill"
+                        else {}
+                    )
+                    _emit_stream(
+                        "tool.requested",
+                        stage="tool",
+                        status="running",
+                        data={"tool": t_name, "args": safe_req_args},
+                    )
+
+                    if t_name == "load_skill" and safe_req_args.get("skill_name"):
+                        _emit_stream(
+                            "skill.selected",
+                            stage="skill",
+                            status="running",
+                            data={"skill": safe_req_args["skill_name"]},
+                        )
+                        _emit_stream(
+                            "skill.loading_started",
+                            stage="skill",
+                            status="running",
+                            data={"skill": safe_req_args["skill_name"]},
+                        )
+
                     if tool_fn is None:
                         output_str = json.dumps({"error": f"Unknown tool '{t_name}'."})
                         tool_calls_log.append(
                             {"tool": t_name, "args": {}, "status": "unknown_tool"}
                         )
+                        _emit_stream(
+                            "tool.failed",
+                            stage="tool",
+                            status="failed",
+                            data={"tool": t_name, "error": "unknown_tool"},
+                        )
                     else:
+                        tc_t0 = time.monotonic()
+                        _emit_stream(
+                            "tool.started",
+                            stage="tool",
+                            status="running",
+                            data={"tool": t_name, "args": safe_req_args},
+                        )
                         try:
                             output_str = str(tool_fn.invoke(t_args))
                             status = "ok"
@@ -271,28 +378,78 @@ class RoleSkillSelector:
                             )
                             status = "invalid_args"
 
-                        if t_name == "load_skill" and status == "ok":
+                        tc_ms = round((time.monotonic() - tc_t0) * 1000.0, 2)
+                        if t_name == "list_role_skills" and status == "ok":
                             try:
-                                parsed = json.loads(output_str)
-                                if isinstance(parsed, dict) and "instructions" in parsed:
-                                    sk_name = str(parsed["name"])
-                                    if sk_name not in loaded_order:
-                                        loaded_order.append(sk_name)
-                                        loaded_blocks.append(
-                                            f"- {sk_name}: {str(parsed['instructions']).strip()}"
-                                        )
-                                else:
-                                    status = "denied"
+                                idx_items = json.loads(output_str)
+                                _emit_stream(
+                                    "skill.discovery_completed",
+                                    stage="skill",
+                                    status="completed",
+                                    data={"available_count": len(idx_items) if isinstance(idx_items, list) else 0},
+                                )
                             except json.JSONDecodeError:
-                                status = "error"
+                                pass
 
-                        # Only log sanitized safe argument keys (never raw arbitrary values).
-                        safe_args = (
-                            {"skill_name": str(t_args.get("skill_name", ""))[:48]}
-                            if t_name == "load_skill"
-                            else {}
+                        if t_name == "load_skill":
+                            if status == "ok":
+                                try:
+                                    parsed = json.loads(output_str)
+                                    if isinstance(parsed, dict) and "instructions" in parsed:
+                                        sk_name = str(parsed["name"])
+                                        sk_tools = [
+                                            str(x) for x in (parsed.get("unlocked_tools") or []) if x
+                                        ]
+                                        if sk_name not in loaded_order:
+                                            loaded_order.append(sk_name)
+                                            loaded_blocks.append(
+                                                f"- {sk_name}: {str(parsed['instructions']).strip()}"
+                                            )
+                                        for tn in sk_tools:
+                                            if tn not in unlocked_tools:
+                                                unlocked_tools.append(tn)
+                                            skill_tool_owners.setdefault(tn, sk_name)
+                                        _emit_stream(
+                                            "skill.loaded",
+                                            stage="skill",
+                                            status="completed",
+                                            data={
+                                                "skill": sk_name,
+                                                "domain": str(parsed.get("domain") or ""),
+                                                "unlocked_tools": sk_tools,
+                                            },
+                                        )
+                                    else:
+                                        status = "denied"
+                                        _emit_stream(
+                                            "skill.loading_failed",
+                                            stage="skill",
+                                            status="failed",
+                                            data={"skill": safe_req_args.get("skill_name", ""), "reason": "denied"},
+                                        )
+                                except json.JSONDecodeError:
+                                    status = "error"
+                                    _emit_stream(
+                                        "skill.loading_failed",
+                                        stage="skill",
+                                        status="failed",
+                                        data={"skill": safe_req_args.get("skill_name", ""), "reason": "invalid_json"},
+                                    )
+                            else:
+                                _emit_stream(
+                                    "skill.loading_failed",
+                                    stage="skill",
+                                    status="failed",
+                                    data={"skill": safe_req_args.get("skill_name", ""), "reason": status},
+                                )
+
+                        _emit_stream(
+                            "tool.completed" if status == "ok" else "tool.failed",
+                            stage="tool",
+                            status="completed" if status == "ok" else "failed",
+                            data={"tool": t_name, "args": safe_req_args, "duration_ms": tc_ms, "result_status": status},
                         )
-                        tool_calls_log.append({"tool": t_name, "args": safe_args, "status": status})
+                        tool_calls_log.append({"tool": t_name, "args": safe_req_args, "status": status})
 
                     messages.append(ToolMessage(content=output_str, tool_call_id=t_id))
 
@@ -303,12 +460,15 @@ class RoleSkillSelector:
                 persona=persona.id,
                 loaded_count=len(loaded_order),
                 tool_call_count=len(tool_calls_log),
+                unlocked_tool_count=len(unlocked_tools),
                 duration_ms=duration_ms,
                 fallback=False,
             )
             return SkillSelectionResult(
                 loaded_skills=loaded_order,
                 loaded_instructions="\n".join(loaded_blocks),
+                unlocked_tools=unlocked_tools,
+                skill_tool_owners=skill_tool_owners,
                 tool_calls=tool_calls_log,
                 fallback_used=False,
                 duration_ms=duration_ms,
@@ -328,6 +488,8 @@ class RoleSkillSelector:
             return SkillSelectionResult(
                 loaded_skills=loaded_order,
                 loaded_instructions="\n".join(loaded_blocks),
+                unlocked_tools=unlocked_tools,
+                skill_tool_owners=skill_tool_owners,
                 tool_calls=tool_calls_log,
                 fallback_used=True,
                 failure_reason=reason,

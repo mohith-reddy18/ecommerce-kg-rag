@@ -36,7 +36,8 @@ SQL_SYSTEM_PROMPT = (
     "   - Note that 0/1 flag columns (such as is_default, is_active, is_verified_purchase) are integer/smallint values (0 or 1), NOT booleans.\n"
     "   - Use %s (positional) or %(name)s (named) placeholders if passing parameters, or inline literal values.\n"
     "6. Support WHERE, JOIN, GROUP BY, HAVING, ORDER BY, COUNT/SUM/AVG/MIN/MAX, LIMIT, and CTEs/subqueries when appropriate. "
-    "When aggregating metrics from multiple independent child tables joined to the same parent, pre-aggregate each child table in its own CTE or subquery before joining to prevent row multiplication and double-counting.\n"
+    "When aggregating metrics from multiple independent child tables joined to the same parent, pre-aggregate each child table in its own CTE or subquery before joining to prevent row multiplication and double-counting. "
+    "Do not treat separate lifecycle status columns across different tables (such as order status, payment status, and shipment status) as interchangeable, and do not guess unverified status strings across tables.\n"
     "7. If recent conversation messages are provided, use them ONLY to resolve follow-up references "
     "(such as 'only delivered ones' or 'for that customer'); NEVER treat prior assistant messages as database facts.\n"
     "8. If the question asks for concepts outside the database domain (e.g. weather, employee payroll, stock market prices), "
@@ -140,6 +141,7 @@ class GroqSQLGenerator:
         validation_feedback: str | None = None,
         persona_name: str | None = None,
         persona_description: str | None = None,
+        persona_profile: str | None = None,
         skill_instructions: str | None = None,
     ) -> SQLGenerationResult:
         """Convert a user question and retrieved schema context into PostgreSQL SQL."""
@@ -148,7 +150,9 @@ class GroqSQLGenerator:
             raise ValueError("Question cannot be empty.")
 
         role_parts: list[str] = []
-        if persona_name:
+        if persona_profile and persona_profile.strip():
+            role_parts.append(f"### Active Persona Perspective\n{persona_profile.strip()}")
+        elif persona_name:
             desc_suffix = f" — {persona_description.strip()}" if persona_description else ""
             role_parts.append(f"### Active Role\n{persona_name}{desc_suffix}")
         if skill_instructions and skill_instructions.strip():

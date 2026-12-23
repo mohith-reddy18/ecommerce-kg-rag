@@ -94,7 +94,10 @@ class ChatRequest(BaseModel):
 
 class PersonaSkillOut(BaseModel):
     name: str
+    domain: str = "general"
     description: str
+    instructions: str = ""
+    tools: list[str] = Field(default_factory=list)
 
 
 class PersonaOut(BaseModel):
@@ -102,6 +105,11 @@ class PersonaOut(BaseModel):
     name: str
     description: str
     icon: str
+    domains: list[str] = Field(default_factory=list)
+    analytical_approach: str = ""
+    reasoning_priorities: list[str] = Field(default_factory=list)
+    response_structure: str = ""
+    recommendation_style: str = ""
     allowed_tables: list[str] = Field(default_factory=list)
     blocked_columns: list[str] = Field(default_factory=list)
     skills: list[PersonaSkillOut] = Field(default_factory=list)
@@ -132,10 +140,14 @@ class ChatResponse(BaseModel):
     relevant_relationships: list[RetrievedRelationshipOut] = Field(default_factory=list)
     query_results: QueryResultsOut = Field(default_factory=QueryResultsOut)
     citations: list[dict[str, Any]] = Field(default_factory=list)
-    persona: str = "admin"
-    persona_name: str = "Admin"
+    persona: str = "overall_bi"
+    persona_name: str = "Overall Business Intelligence"
+    persona_domains: list[str] = Field(default_factory=list)
     loaded_skills: list[str] = Field(default_factory=list)
+    unlocked_tools: list[str] = Field(default_factory=list)
     skill_tool_calls: list[dict[str, Any]] = Field(default_factory=list)
+    agent_tool_calls: list[dict[str, Any]] = Field(default_factory=list)
+    execution_timeline: list[dict[str, Any]] = Field(default_factory=list)
     timings: dict[str, float] = Field(default_factory=dict)
     execution_duration_ms: float = 0.0
     sql_duration_ms: float = 0.0

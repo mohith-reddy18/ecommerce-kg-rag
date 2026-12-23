@@ -137,3 +137,143 @@ export async function sendChatQuestion(questionOrPayload, history = []) {
     "Chat request"
   );
 }
+
+export async function sendChatQuestionStream(payload, { onEvent, signal } = {}) {
+  const trimmed = (payload?.question || "").trim();
+  if (!trimmed) {
+    throw new Error("Please enter a question.");
+  }
+
+  const body = {
+    question: trimmed,
+    history: Array.isArray(payload.history) ? payload.history : [],
+  };
+  if (payload.threadId) {
+    body.thread_id = payload.threadId;
+  }
+  if (payload.clientRequestId) {
+    body.client_request_id = payload.clientRequestId;
+  }
+  if (payload.persona) {
+    body.persona = payload.persona;
+  }
+
+  const baseUrl = getApiBaseUrl();
+  const url = `${baseUrl}/api/chat/stream`;
+  let response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "text/event-stream",
+      },
+      body: JSON.stringify(body),
+      signal,
+    });
+  } catch (err) {
+    if (err?.name === "AbortError") {
+      throw err;
+    }
+    throw new Error(
+      `Cannot reach backend${baseUrl ? ` at ${baseUrl}` : ""}. Make sure the FastAPI server is running.`
+    );
+  }
+
+  if (!response.ok) {
+    let detail = `Chat stream failed (HTTP ${response.status}).`;
+    try {
+      const txt = await response.text();
+      if (txt) {
+        const parsed = JSON.parse(txt);
+        detail = parsed?.detail || detail;
+      }
+    } catch {
+      // keep default error detail
+    }
+    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+  }
+
+  if (!response.body) {
+    throw new Error("Streaming is not supported by this browser response.");
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let buffer = "";
+  let finalResponse = null;
+  let streamError = null;
+  const seenEventIds = new Set();
+
+  function processSseBlock(rawBlock) {
+    const dataLines = rawBlock
+      .split("\n")
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice(5).trimStart());
+    if (dataLines.length === 0) return;
+
+    let eventObj;
+    try {
+      eventObj = JSON.parse(dataLines.join("\n"));
+    } catch {
+      return;
+    }
+
+    if (eventObj.event_id && seenEventIds.has(eventObj.event_id)) {
+      return;
+    }
+    if (eventObj.event_id) {
+      seenEventIds.add(eventObj.event_id);
+    }
+
+    if (typeof onEvent === "function") {
+      onEvent(eventObj);
+    }
+
+    if (eventObj.event_type === "request.completed" && eventObj.data?.response) {
+      finalResponse = eventObj.data.response;
+    } else if (eventObj.event_type === "request.failed") {
+      streamError = eventObj.data?.error || "Request failed during execution.";
+    }
+  }
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    // Normalize CRLF/CR to LF while preserving a trailing '\r' across chunk boundaries.
+    const endsWithCR = buffer.endsWith("\r");
+    if (endsWithCR) {
+      buffer = buffer.slice(0, -1).replace(/\r\n/g, "\n").replace(/\r/g, "\n") + "\r";
+    } else {
+      buffer = buffer.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+    }
+
+    let sepIndex = buffer.indexOf("\n\n");
+    while (sepIndex !== -1) {
+      const rawBlock = buffer.slice(0, sepIndex);
+      buffer = buffer.slice(sepIndex + 2);
+      sepIndex = buffer.indexOf("\n\n");
+      processSseBlock(rawBlock);
+    }
+  }
+
+  // Flush trailing UTF-8 multibyte bytes and any final SSE block missing trailing blank line.
+  buffer = (buffer + decoder.decode()).replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  let sepIndex = buffer.indexOf("\n\n");
+  while (sepIndex !== -1) {
+    const rawBlock = buffer.slice(0, sepIndex);
+    buffer = buffer.slice(sepIndex + 2);
+    sepIndex = buffer.indexOf("\n\n");
+    processSseBlock(rawBlock);
+  }
+  if (buffer.trim()) {
+    processSseBlock(buffer);
+  }
+
+  if (streamError) {
+    throw new Error(streamError);
+  }
+  return finalResponse;
+}

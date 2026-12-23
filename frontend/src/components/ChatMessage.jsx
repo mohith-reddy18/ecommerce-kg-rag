@@ -1,6 +1,7 @@
 import React, { useMemo } from "react";
 import { AlertCircle, BookOpen, Clock, Database, GitBranch, Info, Sparkles, Table2, Terminal, User } from "lucide-react";
 import { buildResponseCitations } from "../utils/querySubgraph.js";
+import ExecutionTimeline from "./ExecutionTimeline.jsx";
 
 function formatColumnPreview(columns) {
   if (!columns || columns.length === 0) {
@@ -14,8 +15,18 @@ function formatColumnPreview(columns) {
 }
 
 export default function ChatMessage({ message, isSelected, onViewCitations }) {
+  const data = message.data || {};
+  const results = data.query_results || { columns: [], rows: [], row_count: 0 };
+  const hasError = Boolean(message.error || data.error);
+  const errorText = message.error || data.error;
+
+  const citations = useMemo(() => {
+    if (message.role === "user" || message.error) return null;
+    return buildResponseCitations(message.data || {});
+  }, [message.role, message.error, message.data]);
+
   if (message.role === "user") {
-    const userRoleName = message.data?.persona_name;
+    const userRoleName = data.persona_name;
     return (
       <div className="msg-row msg-row-user">
         <div className="msg-bubble msg-user">
@@ -28,16 +39,6 @@ export default function ChatMessage({ message, isSelected, onViewCitations }) {
       </div>
     );
   }
-
-  const data = message.data || {};
-  const results = data.query_results || { columns: [], rows: [], row_count: 0 };
-  const hasError = Boolean(message.error || data.error);
-  const errorText = message.error || data.error;
-
-  const citations = useMemo(() => {
-    if (message.error) return null;
-    return buildResponseCitations(data);
-  }, [message.error, data]);
 
   const hasInspectableEvidence = Boolean(
     !message.error &&
@@ -94,6 +95,12 @@ export default function ChatMessage({ message, isSelected, onViewCitations }) {
         </div>
 
         <p className="msg-text">{message.content}</p>
+
+        {!message.error &&
+          Array.isArray(data.execution_timeline) &&
+          data.execution_timeline.length > 0 && (
+            <ExecutionTimeline events={data.execution_timeline} isStreaming={false} />
+          )}
 
         {!message.error && citations && (
           <div className="chat-citations-box" aria-label="Database sources used">

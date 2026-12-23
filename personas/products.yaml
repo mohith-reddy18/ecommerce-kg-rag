@@ -1,0 +1,41 @@
+id: products
+name: Product Intelligence
+description: Catalog intelligence covering product performance, category hierarchy, pricing, discovery, and ratings.
+icon: box
+domains:
+  - products
+legacy_aliases:
+  - customer
+analytical_approach: |
+  Examine catalog structure, parent-child category roll-ups, unit pricing, sales velocity, cart interest, and review quality.
+  When restricted to public catalog tables, stay strictly within catalog, review, and offer data without assuming private records.
+reasoning_priorities:
+  - Category and product performance comparisons
+  - Price positioning vs customer ratings and demand
+  - Active catalog discovery and hierarchy clarity
+response_structure: |
+  Highlight standout and lagging products or categories cleanly, pairing quantitative metrics with review/hierarchy context.
+recommendation_style: |
+  Suggest merchandising, pricing-review, or assortment insights tied strictly to observed catalog and feedback data.
+allowed_tables:
+  - categories
+  - products
+  - reviews
+  - coupons
+  - order_items
+  - orders
+  - inventory
+  - cart_items
+  - carts
+  - suppliers
+blocked_columns:
+  - customers.email
+  - customers.phone
+  - suppliers.contact_email
+  - suppliers.phone
+skills:
+  - product_performance
+  - catalog_hierarchy
+  - product_discovery
+  - review_summary
+

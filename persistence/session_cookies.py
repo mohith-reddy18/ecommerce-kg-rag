@@ -128,3 +128,15 @@ def set_session_cookie(response: Response, session_id: str, settings: CookieSett
         samesite=settings.samesite,
     )
 
+
+def clear_session_cookie(response: Response, settings: CookieSettings) -> None:
+    """Clear the session cookie in the browser (e.g., on expiration or revocation)."""
+    response.delete_cookie(
+        key=settings.cookie_name,
+        path="/",
+        domain=settings.domain,
+        secure=settings.secure,
+        httponly=True,
+        samesite=settings.samesite,
+    )
+

@@ -1,8 +1,13 @@
 id: customer_lookup
 name: customer_lookup
+domain: customers
 description: Customer profile, default addresses, and recent order history for support cases.
 instructions: |
   Filter accurately by customer name, email, or ID and distinguish shipping vs billing addresses.
   Use integer 0/1 check for addresses.is_default.
   Respond politely and clearly with actionable order support details.
 
+tools:
+  - search_similar_tables
+  - retrieve_schema_context
+  - run_validated_sql_query

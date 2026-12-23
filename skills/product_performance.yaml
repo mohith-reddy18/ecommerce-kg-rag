@@ -1,8 +1,13 @@
 id: product_performance
 name: product_performance
+domain: products
 description: Best-selling products, average ratings, and units sold.
 instructions: |
   Aggregate order_items (units sold, revenue) and reviews (review count, avg rating) separately before joining to products.
   Include category name when helpful and sort by the primary metric requested.
   Keep summaries concise and business-oriented.
 
+tools:
+  - retrieve_schema_context
+  - run_validated_sql_query
+  - build_sql_citations

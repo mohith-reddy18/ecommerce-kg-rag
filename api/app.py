@@ -1,13 +1,15 @@
 """FastAPI application with LangGraph orchestration, HttpOnly cookie sessions, and threads API."""
 
+import asyncio
 import logging
+import threading
 from contextlib import asynccontextmanager
 from urllib.parse import urlparse
 
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from psycopg_pool import PoolTimeout
 
 from api.auth import (
@@ -17,6 +19,7 @@ from api.auth import (
     resolve_request_principal,
 )
 from api.config import AppSettings, load_settings
+from api.events import EventStreamEmitter, ExecutionEvent, format_sse_frame
 from api.middleware import ProductionSecurityMiddleware
 from api.observability import log_event
 from api.schemas import (
@@ -40,6 +43,7 @@ from persistence.conversation_store import ThreadNotFoundError
 from personas_core.registry import PersonaNotFoundError
 from persistence.session_cookies import (
     CookieSettings,
+    clear_session_cookie,
     load_cookie_settings,
     read_session_id_from_request,
     set_session_cookie,
@@ -138,12 +142,38 @@ def create_app(
         response: Response,
         svc: EcommerceRAGService,
     ) -> str:
-        """Read and verify rag_sid HttpOnly cookie, issuing/persisting a session when absent or invalid."""
+        """Verify HMAC signature AND server-side expiry/revocation; clear stale cookies when replaced."""
+        raw_cookie = request.cookies.get(resolved_cookie_settings.cookie_name)
         candidate_sid = read_session_id_from_request(request, resolved_cookie_settings)
         session_id, is_new = svc.ensure_session(candidate_sid)
+        if raw_cookie and (candidate_sid is None or is_new or candidate_sid != session_id):
+            clear_session_cookie(response, resolved_cookie_settings)
         if is_new or candidate_sid != session_id:
             set_session_cookie(response, session_id, resolved_cookie_settings)
         return session_id
+
+    def resolve_optional_active_session(
+        request: Request,
+        response: Response,
+        svc: EcommerceRAGService,
+    ) -> str | None:
+        """Validate an optional incoming session cookie against server-side state, clearing if stale."""
+        raw_cookie = request.cookies.get(resolved_cookie_settings.cookie_name)
+        if not raw_cookie:
+            return None
+        candidate_sid = read_session_id_from_request(request, resolved_cookie_settings)
+        if candidate_sid is None:
+            clear_session_cookie(response, resolved_cookie_settings)
+            return None
+        try:
+            is_active = svc.validate_session(candidate_sid)
+        except Exception:
+            # Do not break non-persistence read routes (e.g. /api/personas) when DB is transiently offline.
+            return None
+        if not is_active:
+            clear_session_cookie(response, resolved_cookie_settings)
+            return None
+        return candidate_sid
 
     @fastapi_app.exception_handler(Exception)
     async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
@@ -165,6 +195,27 @@ def create_app(
         """Check connectivity and readiness of PostgreSQL, Neo4j Knowledge Graph, Neo4j vector index, and Groq."""
         return svc.check_health()
 
+    @fastapi_app.post("/api/session/revoke", tags=["Session"])
+    def revoke_session_endpoint(
+        request: Request,
+        response: Response,
+        svc: EcommerceRAGService = Depends(get_service),
+    ) -> dict[str, bool]:
+        """Revoke the active browser session server-side and clear the HttpOnly session cookie."""
+        verify_csrf_origin(request)
+        candidate_sid = read_session_id_from_request(request, resolved_cookie_settings)
+        revoked = False
+        if candidate_sid:
+            try:
+                revoked = svc.revoke_session(candidate_sid)
+            except (PostgresConfigError, PostgresConnectionError, psycopg.OperationalError, psycopg.InterfaceError, PoolTimeout) as exc:
+                raise HTTPException(
+                    status_code=503,
+                    detail=f"PostgreSQL service unavailable: {type(exc).__name__}",
+                ) from exc
+        clear_session_cookie(response, resolved_cookie_settings)
+        return {"revoked": revoked}
+
     @fastapi_app.get("/api/personas", response_model=PersonasResponse, tags=["Personas"])
     def list_personas_endpoint(
         request: Request,
@@ -172,9 +223,9 @@ def create_app(
         svc: EcommerceRAGService = Depends(get_service),
     ) -> PersonasResponse:
         """Return ONLY personas authorized for the caller's session principal."""
-        candidate_sid = read_session_id_from_request(request, resolved_cookie_settings)
+        active_sid = resolve_optional_active_session(request, response, svc)
         principal = resolve_request_principal(
-            session_id=candidate_sid or "anonymous",
+            session_id=active_sid or "anonymous",
             registry=svc._get_persona_registry(),
         )
         return svc.list_personas(principal=principal)
@@ -182,13 +233,14 @@ def create_app(
     @fastapi_app.get("/api/graph", response_model=GraphResponse, tags=["Graph"])
     def graph_endpoint(
         request: Request,
+        response: Response,
         svc: EcommerceRAGService = Depends(get_service),
     ) -> GraphResponse:
         """Return the actual Neo4j AuraDB Knowledge Graph nodes and relationships."""
         try:
-            candidate_sid = read_session_id_from_request(request, resolved_cookie_settings)
+            active_sid = resolve_optional_active_session(request, response, svc)
             principal = resolve_request_principal(
-                session_id=candidate_sid or "anonymous",
+                session_id=active_sid or "anonymous",
                 registry=svc._get_persona_registry(),
             )
             if not principal.authorized_personas:
@@ -202,13 +254,14 @@ def create_app(
     def retrieve_endpoint(
         payload: RetrieveRequest,
         request: Request,
+        response: Response,
         svc: EcommerceRAGService = Depends(get_service),
     ) -> RetrieveResponse:
         """Debug endpoint to inspect Neo4j vector search + graph hybrid schema retrieval."""
         try:
-            candidate_sid = read_session_id_from_request(request, resolved_cookie_settings)
+            active_sid = resolve_optional_active_session(request, response, svc)
             principal = resolve_request_principal(
-                session_id=candidate_sid or "anonymous",
+                session_id=active_sid or "anonymous",
                 registry=svc._get_persona_registry(),
             )
             return svc.retrieve(payload, principal=principal)
@@ -257,6 +310,14 @@ def create_app(
                 detail=f"PostgreSQL service unavailable: {type(exc).__name__}",
             ) from exc
 
+    def _cookie_headers(response: Response) -> dict[str, str]:
+        """Preserve Set-Cookie headers when FastAPI raises HTTPException."""
+        hdrs: dict[str, str] = {}
+        for k, v in response.raw_headers:
+            if k.lower() == b"set-cookie":
+                hdrs["Set-Cookie"] = v.decode("latin-1")
+        return hdrs
+
     @fastapi_app.get(
         "/api/threads/{thread_id}/messages",
         response_model=ThreadMessagesResponse,
@@ -273,7 +334,11 @@ def create_app(
             session_id = resolve_session(request, response, svc)
             return svc.get_thread_messages(session_id=session_id, thread_id=thread_id)
         except ThreadNotFoundError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
+            raise HTTPException(
+                status_code=404,
+                detail=str(exc),
+                headers=_cookie_headers(response),
+            ) from exc
         except (PostgresConfigError, PostgresConnectionError, psycopg.OperationalError, psycopg.InterfaceError, PoolTimeout) as exc:
             raise HTTPException(
                 status_code=503,
@@ -297,7 +362,11 @@ def create_app(
             session_id = resolve_session(request, response, svc)
             return svc.delete_thread(session_id=session_id, thread_id=thread_id)
         except ThreadNotFoundError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
+            raise HTTPException(
+                status_code=404,
+                detail=str(exc),
+                headers=_cookie_headers(response),
+            ) from exc
         except (PostgresConfigError, PostgresConnectionError, psycopg.OperationalError, psycopg.InterfaceError, PoolTimeout) as exc:
             raise HTTPException(
                 status_code=503,
@@ -322,11 +391,11 @@ def create_app(
             return svc.chat(payload, session_id=session_id, principal=principal)
         except PersonaAuthorizationError as exc:
             log_event(logger, logging.WARNING, "chat.forbidden", reason=str(exc))
-            raise HTTPException(status_code=403, detail=str(exc)) from exc
+            raise HTTPException(status_code=403, detail=str(exc), headers=_cookie_headers(response)) from exc
         except ThreadNotFoundError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
+            raise HTTPException(status_code=404, detail=str(exc), headers=_cookie_headers(response)) from exc
         except (RetrievalError, PersonaNotFoundError, ValueError) as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            raise HTTPException(status_code=400, detail=str(exc), headers=_cookie_headers(response)) from exc
         except (
             GroqConfigError,
             Neo4jConfigError,
@@ -348,6 +417,194 @@ def create_app(
                 status_code=502,
                 detail="The language model could not complete this request right now. Please retry.",
             ) from exc
+
+    @fastapi_app.post("/api/chat/stream", tags=["Chat"])
+    async def chat_stream_endpoint(
+        payload: ChatRequest,
+        request: Request,
+        svc: EcommerceRAGService = Depends(get_service),
+    ) -> StreamingResponse:
+        """Real-time SSE endpoint streaming observable persona, skill, tool, DB, and answer events."""
+        verify_csrf_origin(request)
+        temp_resp = Response()
+        def _precheck() -> tuple[str, Principal]:
+            sid = resolve_session(request, temp_resp, svc)
+            registry = svc._get_persona_registry()
+            princ = resolve_request_principal(
+                session_id=sid,
+                registry=registry,
+            )
+            # Pre-validate persona authorization before opening the SSE stream.
+            from api.auth import authorize_persona
+
+            authorize_persona(princ, payload.persona, registry)
+            return sid, princ
+
+        try:
+            session_id, principal = await asyncio.to_thread(_precheck)
+        except PersonaAuthorizationError as exc:
+            raise HTTPException(status_code=403, detail=str(exc), headers=_cookie_headers(temp_resp)) from exc
+        except PersonaNotFoundError as exc:
+            raise HTTPException(status_code=400, detail=str(exc), headers=_cookie_headers(temp_resp)) from exc
+        except (PostgresConfigError, PostgresConnectionError, psycopg.OperationalError, psycopg.InterfaceError, PoolTimeout) as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="A required backend service is temporarily unavailable. Please retry.",
+                headers=_cookie_headers(temp_resp),
+            ) from exc
+
+        loop = asyncio.get_running_loop()
+        event_queue: asyncio.Queue[ExecutionEvent | None] = asyncio.Queue(maxsize=256)
+        cancel_event = threading.Event()
+        _terminal_event_types = frozenset({"request.completed", "request.failed", "request.cancelled"})
+
+        def _put_with_backpressure(item: ExecutionEvent | None, priority: bool = False) -> None:
+            if event_queue.full():
+                if not priority:
+                    # Drop oldest non-terminal queued event rather than blocking producer.
+                    drained: list[ExecutionEvent | None] = []
+                    dropped = False
+                    while not event_queue.empty():
+                        try:
+                            cur = event_queue.get_nowait()
+                        except asyncio.QueueEmpty:
+                            break
+                        if not dropped and cur is not None and cur.event_type not in _terminal_event_types:
+                            dropped = True
+                            continue
+                        drained.append(cur)
+                    for cur in drained:
+                        try:
+                            event_queue.put_nowait(cur)
+                        except asyncio.QueueFull:
+                            break
+                    if not dropped and event_queue.full():
+                        return
+                else:
+                    # Guarantee terminal events and EOF sentinel are always delivered.
+                    drained_p: list[ExecutionEvent | None] = []
+                    evicted = False
+                    while not event_queue.empty():
+                        try:
+                            cur = event_queue.get_nowait()
+                        except asyncio.QueueEmpty:
+                            break
+                        if not evicted and cur is not None and cur.event_type not in _terminal_event_types:
+                            evicted = True
+                            continue
+                        drained_p.append(cur)
+                    if not evicted and drained_p:
+                        drained_p.pop(0)
+                    for cur in drained_p:
+                        try:
+                            event_queue.put_nowait(cur)
+                        except asyncio.QueueFull:
+                            break
+            try:
+                event_queue.put_nowait(item)
+            except asyncio.QueueFull:
+                pass
+
+        def _enqueue(ev: ExecutionEvent) -> None:
+            is_priority = ev.event_type in _terminal_event_types
+            try:
+                loop.call_soon_threadsafe(_put_with_backpressure, ev, is_priority)
+            except RuntimeError:
+                pass
+
+        emitter = EventStreamEmitter(
+            thread_id=payload.thread_id or "",
+            sink=_enqueue,
+            cancel_event=cancel_event,
+        )
+
+        def _worker() -> None:
+            try:
+                emitter.emit(
+                    "request.started",
+                    stage="request",
+                    status="running",
+                    data={"question_len": len(payload.question)},
+                )
+                result = svc.chat(
+                    payload,
+                    session_id=session_id,
+                    principal=principal,
+                    event_emitter=emitter,
+                )
+                if not emitter.is_cancelled():
+                    emitter.emit(
+                        "request.completed",
+                        stage="request",
+                        status="completed",
+                        data={"response": result.model_dump()},
+                        persist=False,
+                        sanitize=False,
+                    )
+            except InterruptedError:
+                emitter.emit(
+                    "request.cancelled",
+                    stage="request",
+                    status="cancelled",
+                    data={"reason": "Client disconnected or cancelled request."},
+                    persist=False,
+                )
+            except (PersonaAuthorizationError, ThreadNotFoundError, RetrievalError, PersonaNotFoundError, ValueError) as exc:
+                emitter.emit(
+                    "request.failed",
+                    stage="request",
+                    status="failed",
+                    data={"error": str(exc)[:200]},
+                    persist=False,
+                )
+            except Exception as exc:
+                log_event(logger, logging.ERROR, "chat_stream.failed", error=type(exc).__name__)
+                emitter.emit(
+                    "request.failed",
+                    stage="request",
+                    status="failed",
+                    data={"error": "Unable to complete request right now. Please retry."},
+                    persist=False,
+                )
+            finally:
+                emitter.close()
+                try:
+                    loop.call_soon_threadsafe(_put_with_backpressure, None, True)
+                except RuntimeError:
+                    pass
+
+        worker_thread = threading.Thread(target=_worker, daemon=True)
+        worker_thread.start()
+
+        async def _sse_generator():
+            try:
+                while True:
+                    if await request.is_disconnected():
+                        cancel_event.set()
+                        break
+                    try:
+                        ev = await asyncio.wait_for(event_queue.get(), timeout=1.0)
+                    except asyncio.TimeoutError:
+                        # Periodic SSE heartbeat keeps proxies/browsers from closing idle connections.
+                        yield ": keep-alive\n\n"
+                        continue
+                    if ev is None:
+                        break
+                    yield format_sse_frame(ev)
+            finally:
+                cancel_event.set()
+
+        sse_headers = {
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        }
+        sse_headers.update(_cookie_headers(temp_resp))
+        return StreamingResponse(
+            _sse_generator(),
+            media_type="text/event-stream",
+            headers=sse_headers,
+        )
 
     return fastapi_app
 

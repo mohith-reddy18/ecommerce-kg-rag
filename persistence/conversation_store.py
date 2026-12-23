@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
 import threading
 import uuid
 from contextlib import contextmanager
@@ -16,7 +17,30 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import PoolTimeout
 
 from db.pg_connection import PostgresConnectionError, PostgresPoolManager
-from persistence.schema import APP_SCHEMA_NAME, ensure_app_persistence_tables
+from persistence.schema import (
+    APP_SCHEMA_NAME,
+    DEFAULT_SESSION_TTL_SECONDS,
+    ensure_app_persistence_tables,
+)
+
+
+def resolve_session_ttl_seconds() -> int:
+    raw = os.environ.get("SESSION_TTL_SECONDS") or os.environ.get("COOKIE_MAX_AGE_SECONDS") or ""
+    if raw.strip():
+        try:
+            return max(60, int(raw.strip()))
+        except ValueError:
+            pass
+    return DEFAULT_SESSION_TTL_SECONDS
+
+
+def _normalize_uuid(candidate: str | None) -> str | None:
+    if not candidate or not isinstance(candidate, str):
+        return None
+    try:
+        return str(uuid.UUID(candidate.strip()))
+    except ValueError:
+        return None
 
 
 class ThreadNotFoundError(LookupError):
@@ -46,7 +70,10 @@ class MessageRecord:
 
 class ConversationRepository(Protocol):
     def ensure_schema(self) -> None: ...
+    def validate_session(self, candidate_session_id: str | None) -> bool: ...
     def ensure_session(self, candidate_session_id: str | None) -> tuple[str, bool]: ...
+    def revoke_session(self, session_id: str | None) -> bool: ...
+    def cleanup_expired_sessions(self, grace_seconds: int = 86400) -> int: ...
     def create_thread(self, session_id: str, title: str | None = None) -> ThreadRecord: ...
     def list_threads(self, session_id: str) -> list[ThreadRecord]: ...
     def get_thread(self, session_id: str, thread_id: str) -> ThreadRecord: ...
@@ -90,9 +117,15 @@ class PostgresConversationStore:
         self,
         pg_pool: PostgresPoolManager,
         schema_name: str = APP_SCHEMA_NAME,
+        session_ttl_seconds: int | None = None,
     ) -> None:
         self._pool = pg_pool
         self._schema = schema_name.strip() or APP_SCHEMA_NAME
+        self._session_ttl_seconds = (
+            max(60, int(session_ttl_seconds))
+            if session_ttl_seconds is not None
+            else resolve_session_ttl_seconds()
+        )
         self._schema_initialized = False
 
     def ensure_schema(self) -> None:
@@ -112,24 +145,53 @@ class PostgresConversationStore:
                 f"PostgreSQL persistence connection error: {type(exc).__name__}"
             ) from exc
 
-    def ensure_session(self, candidate_session_id: str | None) -> tuple[str, bool]:
-        """Validate an existing session in app_sessions or create a new UUID session."""
+    def validate_session(self, candidate_session_id: str | None) -> bool:
+        """Return True iff candidate_session_id exists, is not revoked, and is not expired (UTC)."""
+        normalized = _normalize_uuid(candidate_session_id)
+        if normalized is None:
+            return False
         self.ensure_schema()
+        with self._pg_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    sql.SQL("SET LOCAL search_path TO {};").format(sql.Identifier(self._schema))
+                )
+                cur.execute(
+                    """
+                    SELECT 1
+                    FROM app_sessions
+                    WHERE session_id = %s::uuid
+                      AND revoked_at IS NULL
+                      AND expires_at > CURRENT_TIMESTAMP
+                    LIMIT 1;
+                    """,
+                    (normalized,),
+                )
+                valid = cur.fetchone() is not None
+            conn.rollback()
+        return valid
+
+    def ensure_session(self, candidate_session_id: str | None) -> tuple[str, bool]:
+        """Validate active non-expired/non-revoked session or issue a new UUID session with UTC TTL."""
+        self.ensure_schema()
+        normalized = _normalize_uuid(candidate_session_id)
         with self._pg_connection() as conn:
             try:
                 with conn.cursor() as cur:
                     cur.execute(
                         sql.SQL("SET LOCAL search_path TO {};").format(sql.Identifier(self._schema))
                     )
-                    if candidate_session_id:
+                    if normalized is not None:
                         cur.execute(
                             """
                             UPDATE app_sessions
                             SET last_seen_at = CURRENT_TIMESTAMP
                             WHERE session_id = %s::uuid
+                              AND revoked_at IS NULL
+                              AND expires_at > CURRENT_TIMESTAMP
                             RETURNING session_id::text AS session_id;
                             """,
-                            (candidate_session_id,),
+                            (normalized,),
                         )
                         row = cur.fetchone()
                         if row is not None:
@@ -139,15 +201,75 @@ class PostgresConversationStore:
                     new_sid = str(uuid.uuid4())
                     cur.execute(
                         """
-                        INSERT INTO app_sessions (session_id)
-                        VALUES (%s::uuid)
+                        INSERT INTO app_sessions (session_id, created_at, last_seen_at, expires_at, revoked_at)
+                        VALUES (
+                            %s::uuid,
+                            CURRENT_TIMESTAMP,
+                            CURRENT_TIMESTAMP,
+                            CURRENT_TIMESTAMP + make_interval(secs => %s),
+                            NULL
+                        )
                         RETURNING session_id::text AS session_id;
                         """,
-                        (new_sid,),
+                        (new_sid, self._session_ttl_seconds),
                     )
                     created = cur.fetchone()
                 conn.commit()
                 return str(created["session_id"]), True
+            except Exception:
+                conn.rollback()
+                raise
+
+    def revoke_session(self, session_id: str | None) -> bool:
+        """Atomically revoke a session so it can never be reused even with a valid cookie signature."""
+        normalized = _normalize_uuid(session_id)
+        if normalized is None:
+            return False
+        self.ensure_schema()
+        with self._pg_connection() as conn:
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        sql.SQL("SET LOCAL search_path TO {};").format(sql.Identifier(self._schema))
+                    )
+                    cur.execute(
+                        """
+                        UPDATE app_sessions
+                        SET revoked_at = CURRENT_TIMESTAMP
+                        WHERE session_id = %s::uuid
+                          AND revoked_at IS NULL
+                        RETURNING session_id::text AS session_id;
+                        """,
+                        (normalized,),
+                    )
+                    revoked = cur.fetchone() is not None
+                conn.commit()
+                return revoked
+            except Exception:
+                conn.rollback()
+                raise
+
+    def cleanup_expired_sessions(self, grace_seconds: int = 86400) -> int:
+        """Safely delete expired or long-revoked sessions without touching active sessions."""
+        self.ensure_schema()
+        safe_grace = max(0, int(grace_seconds))
+        with self._pg_connection() as conn:
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        sql.SQL("SET LOCAL search_path TO {};").format(sql.Identifier(self._schema))
+                    )
+                    cur.execute(
+                        """
+                        DELETE FROM app_sessions
+                        WHERE expires_at <= CURRENT_TIMESTAMP
+                           OR (revoked_at IS NOT NULL AND revoked_at <= CURRENT_TIMESTAMP - make_interval(secs => %s));
+                        """,
+                        (safe_grace,),
+                    )
+                    deleted_count = int(cur.rowcount or 0)
+                conn.commit()
+                return deleted_count
             except Exception:
                 conn.rollback()
                 raise
@@ -504,22 +626,85 @@ class PostgresConversationStore:
 class InMemoryConversationStore:
     """Thread-safe in-memory conversation store for isolated unit/mock FastAPI tests."""
 
-    def __init__(self) -> None:
+    def __init__(self, session_ttl_seconds: int | None = None) -> None:
         self._lock = threading.Lock()
-        self._sessions: set[str] = set()
+        self._session_ttl_seconds = (
+            max(60, int(session_ttl_seconds))
+            if session_ttl_seconds is not None
+            else resolve_session_ttl_seconds()
+        )
+        # session_id -> {"created_at": dt, "last_seen_at": dt, "expires_at": dt, "revoked_at": dt | None}
+        self._sessions: dict[str, dict[str, datetime.datetime | None]] = {}
         self._threads: dict[str, ThreadRecord] = {}
         self._messages: dict[str, list[MessageRecord]] = {}
 
     def ensure_schema(self) -> None:
         return None
 
-    def ensure_session(self, candidate_session_id: str | None) -> tuple[str, bool]:
+    def _is_active_locked(self, sid: str, now: datetime.datetime) -> bool:
+        meta = self._sessions.get(sid)
+        if not meta:
+            return False
+        if meta.get("revoked_at") is not None:
+            return False
+        exp = meta.get("expires_at")
+        return exp is not None and exp > now
+
+    def validate_session(self, candidate_session_id: str | None) -> bool:
+        normalized = _normalize_uuid(candidate_session_id)
+        if normalized is None:
+            return False
+        now = datetime.datetime.now(datetime.timezone.utc)
         with self._lock:
-            if candidate_session_id and candidate_session_id in self._sessions:
-                return candidate_session_id, False
+            return self._is_active_locked(normalized, now)
+
+    def ensure_session(self, candidate_session_id: str | None) -> tuple[str, bool]:
+        normalized = _normalize_uuid(candidate_session_id)
+        now = datetime.datetime.now(datetime.timezone.utc)
+        with self._lock:
+            if normalized is not None and self._is_active_locked(normalized, now):
+                self._sessions[normalized]["last_seen_at"] = now
+                return normalized, False
             new_sid = str(uuid.uuid4())
-            self._sessions.add(new_sid)
+            self._sessions[new_sid] = {
+                "created_at": now,
+                "last_seen_at": now,
+                "expires_at": now + datetime.timedelta(seconds=self._session_ttl_seconds),
+                "revoked_at": None,
+            }
             return new_sid, True
+
+    def revoke_session(self, session_id: str | None) -> bool:
+        normalized = _normalize_uuid(session_id)
+        if normalized is None:
+            return False
+        now = datetime.datetime.now(datetime.timezone.utc)
+        with self._lock:
+            meta = self._sessions.get(normalized)
+            if not meta or meta.get("revoked_at") is not None:
+                return False
+            meta["revoked_at"] = now
+            return True
+
+    def cleanup_expired_sessions(self, grace_seconds: int = 86400) -> int:
+        now = datetime.datetime.now(datetime.timezone.utc)
+        cutoff_revoked = now - datetime.timedelta(seconds=max(0, int(grace_seconds)))
+        removed = 0
+        with self._lock:
+            to_delete = [
+                sid
+                for sid, meta in self._sessions.items()
+                if (meta.get("expires_at") is not None and meta["expires_at"] <= now)
+                or (meta.get("revoked_at") is not None and meta["revoked_at"] <= cutoff_revoked)
+            ]
+            for sid in to_delete:
+                self._sessions.pop(sid, None)
+                dead_tids = [tid for tid, t in self._threads.items() if t.session_id == sid]
+                for tid in dead_tids:
+                    self._threads.pop(tid, None)
+                    self._messages.pop(tid, None)
+                removed += 1
+        return removed
 
     def create_thread(self, session_id: str, title: str | None = None) -> ThreadRecord:
         now = datetime.datetime.now(datetime.timezone.utc).isoformat()

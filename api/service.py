@@ -12,6 +12,7 @@ from typing import Any
 from api.auth import (
     Principal,
     authorize_persona,
+    compute_effective_permissions,
     get_authorized_personas,
     resolve_request_principal,
 )
@@ -105,8 +106,11 @@ class EcommerceRAGService:
         checkpointer: Any | None = None,
         persona_registry: PersonaRegistry | None = None,
         skill_selector: RoleSkillSelector | None = None,
+        agent_chat_model: Any | None = None,
     ) -> None:
         self.settings = settings or load_settings()
+        self._injected_sql_generator = sql_generator is not None
+        self._agent_chat_model = agent_chat_model
         self._neo4j_conn = neo4j_conn
         self._owns_neo4j = neo4j_conn is None
 
@@ -129,7 +133,7 @@ class EcommerceRAGService:
         self._sql_executor = sql_executor
         self._persona_registry = persona_registry
         self._skill_selector = skill_selector
-        self._component_lock = threading.Lock()
+        self._component_lock = threading.RLock()
         self._thread_locks_guard = threading.Lock()
         self._thread_locks: weakref.WeakValueDictionary[str, threading.Lock] = (
             weakref.WeakValueDictionary()
@@ -204,6 +208,7 @@ class EcommerceRAGService:
                 get_answer_generator=self._get_answer_generator,
                 get_skill_selector=self._get_skill_selector,
                 get_persona_registry=self._get_persona_registry,
+                get_agent_chat_model=self._get_agent_chat_model,
                 retrieval_top_k=self.settings.retrieval_top_k,
                 retrieval_max_tables=self.settings.retrieval_max_tables,
                 checkpointer=cp,
@@ -217,24 +222,44 @@ class EcommerceRAGService:
             return self._persona_registry
 
     def _get_skill_selector(self) -> RoleSkillSelector:
+        registry = self._get_persona_registry()
         with self._component_lock:
             if self._skill_selector is None:
-                self._skill_selector = RoleSkillSelector(registry=self._get_persona_registry())
+                self._skill_selector = RoleSkillSelector(registry=registry)
             return self._skill_selector
+
+    def _get_agent_chat_model(self) -> Any | None:
+        """Reuse ChatGroq client for skill-specific tool calls (skipped when unit tests inject fake SQL gen)."""
+        if self._agent_chat_model is not None:
+            return self._agent_chat_model
+        if self._injected_sql_generator:
+            return None
+        sql_gen = self._get_sql_generator()
+        runner = getattr(sql_gen, "_runner", None)
+        if runner is not None and hasattr(runner, "_build_chat_model"):
+            try:
+                return runner._build_chat_model(temperature=0.0)
+            except Exception:
+                return None
+        return None
 
     def list_personas(self, principal: Principal | None = None) -> PersonasResponse:
         registry = self._get_persona_registry()
         active_principal = principal or resolve_request_principal("anonymous", registry)
         authorized_list = get_authorized_personas(active_principal, registry)
-        items = [
-            PersonaOut(
-                **p.to_public_dict(
-                    is_default=(p.id == active_principal.default_persona_id),
-                    skill_items=registry.get_role_skills_index(p.id),
+        items: list[PersonaOut] = []
+        for p in authorized_list:
+            eff_tables, eff_blocked = compute_effective_permissions(active_principal, p)
+            items.append(
+                PersonaOut(
+                    **p.to_public_dict(
+                        is_default=(p.id == active_principal.default_persona_id),
+                        skill_items=registry.get_role_skills_index(p.id, include_instructions=True),
+                        effective_allowed_tables=eff_tables,
+                        effective_blocked_columns=eff_blocked,
+                    )
                 )
             )
-            for p in authorized_list
-        ]
         return PersonasResponse(
             personas=items,
             default_persona_id=active_principal.default_persona_id,
@@ -380,8 +405,20 @@ class EcommerceRAGService:
     # ------------------------------------------------------------------
 
     def ensure_session(self, candidate_session_id: str | None) -> tuple[str, bool]:
-        """Validate cookie session in PostgreSQL or issue a new session."""
+        """Validate cookie session in PostgreSQL (expiry + revocation) or issue a new session."""
         return self._get_conversation_store().ensure_session(candidate_session_id)
+
+    def validate_session(self, candidate_session_id: str | None) -> bool:
+        """Check server-side whether a signed cookie session is active (non-expired, non-revoked)."""
+        return self._get_conversation_store().validate_session(candidate_session_id)
+
+    def revoke_session(self, session_id: str | None) -> bool:
+        """Revoke a session server-side so it cannot be reused."""
+        return self._get_conversation_store().revoke_session(session_id)
+
+    def cleanup_expired_sessions(self, grace_seconds: int = 86400) -> int:
+        """Remove expired or long-revoked sessions safely without touching active sessions."""
+        return self._get_conversation_store().cleanup_expired_sessions(grace_seconds=grace_seconds)
 
     def create_thread(self, session_id: str, title: str | None = None) -> ThreadOut:
         rec = self._get_conversation_store().create_thread(session_id=session_id, title=title)
@@ -662,6 +699,7 @@ class EcommerceRAGService:
         registry = self._get_persona_registry()
         active_principal = principal or resolve_request_principal("anonymous", registry)
         active_persona = authorize_persona(active_principal, None, registry)
+        eff_tables, eff_blocked = compute_effective_permissions(active_principal, active_persona)
         retriever = self._get_retriever()
         try:
             try:
@@ -670,8 +708,8 @@ class EcommerceRAGService:
                     top_k=request.top_k or self.settings.retrieval_top_k,
                     max_tables=request.max_tables or self.settings.retrieval_max_tables,
                     expand_neighbors=request.expand_neighbors,
-                    allowed_tables=active_persona.allowed_tables,
-                    blocked_columns=active_persona.blocked_columns,
+                    allowed_tables=eff_tables,
+                    blocked_columns=eff_blocked,
                 )
             except TypeError:
                 result = retriever.retrieve(
@@ -703,136 +741,165 @@ class EcommerceRAGService:
         *,
         session_id: str | None = None,
         principal: Principal | None = None,
+        event_emitter: Any | None = None,
     ) -> ChatResponse:
         """Execute stateful LangGraph RAG workflow and persist turn messages cleanly."""
+        from api.events import reset_active_emitter, set_active_emitter
+
+        emitter_token = set_active_emitter(event_emitter)
         pipeline_start = time.monotonic()
         log_memory_stage("chat.start")
-        store = self._get_conversation_store()
-        active_session_id = session_id or store.ensure_session(None)[0]
+        try:
+            store = self._get_conversation_store()
+            active_session_id = session_id or store.ensure_session(None)[0]
 
-        # 0. Authorize requested persona server-side (deny-by-default; never trust frontend IDs).
-        registry = self._get_persona_registry()
-        active_principal = principal or resolve_request_principal(active_session_id, registry)
-        active_persona = authorize_persona(active_principal, request.persona, registry)
+            # 0. Authorize requested persona server-side & compute independent RBAC intersection.
+            registry = self._get_persona_registry()
+            active_principal = principal or resolve_request_principal(active_session_id, registry)
+            active_persona = authorize_persona(active_principal, request.persona, registry)
+            eff_tables, eff_blocked = compute_effective_permissions(active_principal, active_persona)
 
-        # 1. Resolve or create thread safely (verifying session ownership when thread_id is given).
-        if request.thread_id:
-            thread_rec = store.get_thread(active_session_id, request.thread_id)
-            active_thread_id = thread_rec.thread_id
-        else:
-            thread_rec = store.create_thread(active_session_id)
-            active_thread_id = thread_rec.thread_id
-
-        # 2-5 serialize per thread_id so concurrent requests on the same thread do not
-        # interleave LangGraph checkpoints or duplicate history reads.
-        thread_lock = self._get_thread_lock(active_thread_id)
-        with thread_lock:
-            # 2. Idempotency check if caller supplied client_request_id.
-            if request.client_request_id:
-                cached = store.get_cached_assistant_response(
-                    active_session_id, active_thread_id, request.client_request_id
-                )
-                if cached is not None:
-                    return ChatResponse(**cached)
-
-            # 3. Load persisted history from PostgreSQL; fall back to request.history only if thread is empty.
-            persisted_history = store.get_recent_history(active_session_id, active_thread_id, limit=12)
-            if persisted_history:
-                effective_history = persisted_history
+            # 1. Resolve or create thread safely (verifying session ownership when thread_id is given).
+            if request.thread_id:
+                thread_rec = store.get_thread(active_session_id, request.thread_id)
+                active_thread_id = thread_rec.thread_id
             else:
-                effective_history = [{"role": m.role, "content": m.content} for m in request.history]
+                thread_rec = store.create_thread(active_session_id)
+                active_thread_id = thread_rec.thread_id
 
-            logger.info(
-                "Processing chat request (thread=%s, question_len=%d)",
-                active_thread_id,
-                len(request.question),
-            )
-
-            # 4. Run LangGraph StateGraph with thread_id checkpoint config.
-            initial_state = build_initial_turn_state(
-                question=request.question,
-                thread_id=active_thread_id,
-                session_id=active_session_id,
-                conversation_history=effective_history,
-                persona=active_persona.id,
-                persona_name=active_persona.name,
-                persona_description=active_persona.description,
-            )
-            workflow = self._get_workflow()
-            try:
-                final_state = workflow.run(
-                    initial_state,
-                    thread_id=active_thread_id,
-                    top_k=request.top_k,
+            if event_emitter is not None:
+                event_emitter.set_thread_id(active_thread_id)
+                event_emitter.emit(
+                    "request.accepted",
+                    stage="request",
+                    status="completed",
+                    data={"thread_id": active_thread_id, "persona": active_persona.name},
                 )
-            except Neo4jConnectionError:
-                self._reset_owned_neo4j()
-                raise
 
-            total_ms = round((time.monotonic() - pipeline_start) * 1000.0, 2)
-            timings = dict(final_state.get("timings") or {})
-            timings.pop("top_k_override", None)
-            timings["total_ms"] = total_ms
-            sql_exec_ms = round(float(timings.get("sql_exec_ms", 0.0)), 2)
+            # 2-5 serialize per thread_id so concurrent requests on the same thread do not
+            # interleave LangGraph checkpoints or duplicate history reads.
+            thread_lock = self._get_thread_lock(active_thread_id)
+            with thread_lock:
+                # 2. Idempotency check if caller supplied client_request_id.
+                if request.client_request_id:
+                    cached = store.get_cached_assistant_response(
+                        active_session_id, active_thread_id, request.client_request_id
+                    )
+                    if cached is not None:
+                        return ChatResponse(**cached)
 
-            q_res_dict = final_state.get("query_results") or {}
-            sql_to_show = final_state.get("validated_sql") or final_state.get("generated_sql")
-            if final_state.get("answerable") is False:
-                sql_to_show = None
+                # 3. Load persisted history from PostgreSQL; fall back to request.history only if thread is empty.
+                persisted_history = store.get_recent_history(active_session_id, active_thread_id, limit=12)
+                if persisted_history:
+                    effective_history = persisted_history
+                else:
+                    effective_history = [{"role": m.role, "content": m.content} for m in request.history]
 
-            response_obj = ChatResponse(
-                question=request.question,
-                thread_id=active_thread_id,
-                answerable=bool(final_state.get("answerable", False)),
-                answer=str(final_state.get("answer") or ""),
-                generated_sql=sql_to_show,
-                sql_explanation=final_state.get("sql_explanation"),
-                retrieved_tables=list(final_state.get("retrieved_tables") or []),
-                relevant_relationships=list(final_state.get("relevant_relationships") or []),
-                query_results=QueryResultsOut(
-                    columns=list(q_res_dict.get("columns") or []),
-                    rows=list(q_res_dict.get("rows") or []),
-                    row_count=int(q_res_dict.get("row_count") or 0),
-                    truncated=bool(q_res_dict.get("truncated") or False),
-                ),
-                citations=list(final_state.get("citations") or []),
-                persona=str(final_state.get("persona") or active_persona.id),
-                persona_name=str(final_state.get("persona_name") or active_persona.name),
-                loaded_skills=list(final_state.get("loaded_skills") or []),
-                skill_tool_calls=list(final_state.get("skill_tool_calls") or []),
-                timings=timings,
-                execution_duration_ms=total_ms,
-                sql_duration_ms=sql_exec_ms,
-                error=final_state.get("error"),
-            )
+                logger.info(
+                    "Processing chat request (thread=%s, question_len=%d)",
+                    active_thread_id,
+                    len(request.question),
+                )
 
-            # 5. Persist user & assistant messages with full evidence metadata in PostgreSQL.
-            store.save_turn_messages(
-                session_id=active_session_id,
-                thread_id=active_thread_id,
-                user_content=request.question,
-                assistant_content=response_obj.answer,
-                assistant_metadata=response_obj.model_dump(),
-                client_request_id=request.client_request_id,
-            )
-            log_event(
-                logger,
-                logging.INFO,
-                "chat.completed",
-                thread_id=active_thread_id,
-                persona=response_obj.persona,
-                loaded_skills=response_obj.loaded_skills,
-                tool_call_count=len(response_obj.skill_tool_calls),
-                answerable=response_obj.answerable,
-                retrieval_ms=timings.get("retrieval_ms"),
-                skill_select_ms=timings.get("skill_select_ms"),
-                sql_gen_ms=timings.get("sql_gen_ms"),
-                sql_exec_ms=timings.get("sql_exec_ms"),
-                answer_ms=timings.get("answer_ms"),
-                total_ms=total_ms,
-            )
-            log_memory_stage("chat.end", extra=f"thread={active_thread_id}")
-            return response_obj
+                # 4. Run LangGraph StateGraph with thread_id checkpoint config.
+                initial_state = build_initial_turn_state(
+                    question=request.question,
+                    thread_id=active_thread_id,
+                    session_id=active_session_id,
+                    conversation_history=effective_history,
+                    persona=active_persona.id,
+                    persona_name=active_persona.name,
+                    persona_description=active_persona.description,
+                    persona_domains=list(active_persona.domains),
+                    authorized_allowed_tables=sorted(eff_tables),
+                    authorized_blocked_columns=sorted(eff_blocked),
+                )
+                workflow = self._get_workflow()
+                try:
+                    final_state = workflow.run(
+                        initial_state,
+                        thread_id=active_thread_id,
+                        top_k=request.top_k,
+                    )
+                except Neo4jConnectionError:
+                    self._reset_owned_neo4j()
+                    raise
+
+                if event_emitter is not None and event_emitter.is_cancelled():
+                    raise InterruptedError("Request cancelled by client.")
+
+                total_ms = round((time.monotonic() - pipeline_start) * 1000.0, 2)
+                timings = dict(final_state.get("timings") or {})
+                timings.pop("top_k_override", None)
+                timings["total_ms"] = total_ms
+                sql_exec_ms = round(float(timings.get("sql_exec_ms", 0.0)), 2)
+
+                q_res_dict = final_state.get("query_results") or {}
+                sql_to_show = final_state.get("validated_sql") or final_state.get("generated_sql")
+                if final_state.get("answerable") is False:
+                    sql_to_show = None
+
+                timeline = event_emitter.snapshot_timeline() if event_emitter is not None else []
+                response_obj = ChatResponse(
+                    question=request.question,
+                    thread_id=active_thread_id,
+                    answerable=bool(final_state.get("answerable", False)),
+                    answer=str(final_state.get("answer") or ""),
+                    generated_sql=sql_to_show,
+                    sql_explanation=final_state.get("sql_explanation"),
+                    retrieved_tables=list(final_state.get("retrieved_tables") or []),
+                    relevant_relationships=list(final_state.get("relevant_relationships") or []),
+                    query_results=QueryResultsOut(
+                        columns=list(q_res_dict.get("columns") or []),
+                        rows=list(q_res_dict.get("rows") or []),
+                        row_count=int(q_res_dict.get("row_count") or 0),
+                        truncated=bool(q_res_dict.get("truncated") or False),
+                    ),
+                    citations=list(final_state.get("citations") or []),
+                    persona=str(final_state.get("persona") or active_persona.id),
+                    persona_name=str(final_state.get("persona_name") or active_persona.name),
+                    persona_domains=list(final_state.get("persona_domains") or active_persona.domains),
+                    loaded_skills=list(final_state.get("loaded_skills") or []),
+                    unlocked_tools=list(final_state.get("unlocked_tools") or []),
+                    skill_tool_calls=list(final_state.get("skill_tool_calls") or []),
+                    agent_tool_calls=list(final_state.get("agent_tool_calls") or []),
+                    execution_timeline=timeline,
+                    timings=timings,
+                    execution_duration_ms=total_ms,
+                    sql_duration_ms=sql_exec_ms,
+                    error=final_state.get("error"),
+                )
+
+                # 5. Persist user & assistant messages with full evidence metadata in PostgreSQL.
+                store.save_turn_messages(
+                    session_id=active_session_id,
+                    thread_id=active_thread_id,
+                    user_content=request.question,
+                    assistant_content=response_obj.answer,
+                    assistant_metadata=response_obj.model_dump(),
+                    client_request_id=request.client_request_id,
+                )
+                log_event(
+                    logger,
+                    logging.INFO,
+                    "chat.completed",
+                    thread_id=active_thread_id,
+                    persona=response_obj.persona,
+                    loaded_skills=response_obj.loaded_skills,
+                    tool_call_count=len(response_obj.skill_tool_calls) + len(response_obj.agent_tool_calls),
+                    answerable=response_obj.answerable,
+                    retrieval_ms=timings.get("retrieval_ms"),
+                    skill_select_ms=timings.get("skill_select_ms"),
+                    agent_tools_ms=timings.get("agent_tools_ms"),
+                    sql_gen_ms=timings.get("sql_gen_ms"),
+                    sql_exec_ms=timings.get("sql_exec_ms"),
+                    answer_ms=timings.get("answer_ms"),
+                    total_ms=total_ms,
+                )
+                log_memory_stage("chat.end", extra=f"thread={active_thread_id}")
+                return response_obj
+        finally:
+            reset_active_emitter(emitter_token)
 
     def close(self) -> None:
         if self._owns_neo4j and self._neo4j_conn is not None:

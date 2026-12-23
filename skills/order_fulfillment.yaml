@@ -1,8 +1,14 @@
 id: order_fulfillment
 name: order_fulfillment
+domain: customers
 description: Order lifecycle, shipping carrier, tracking, and delivery status.
 instructions: |
   Use LEFT JOIN for shipments so pending or unshipped orders remain visible.
+  Distinguish orders.status, payments.payment_status, and shipments.shipment_status (plus shipped_at / delivered_at timestamps) rather than treating them as interchangeable.
   Distinguish orders.shipping_address_id from orders.billing_address_id explicitly.
   Summarize status, carrier, tracking number, and delivery timing clearly.
 
+tools:
+  - retrieve_schema_context
+  - run_validated_sql_query
+  - build_sql_citations

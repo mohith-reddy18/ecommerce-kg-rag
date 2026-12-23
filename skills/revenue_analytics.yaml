@@ -1,8 +1,15 @@
 id: revenue_analytics
 name: revenue_analytics
+domain: sales
 description: Revenue, order volume, and category/supplier sales roll-ups.
 instructions: |
   Compute line-level product revenue from order_items.line_total and order-level totals from orders.total_amount.
   Pre-aggregate each independent child table before joining to avoid double-counting.
+  Never confuse orders.status, payments.payment_status, and shipments.shipment_status (they are separate lifecycle fields). Do not assume orders.status = 'completed'; use payments.payment_status = 'completed' for collected/completed payments and orders.status = 'delivered' for delivered orders.
+  When using time-window filters (e.g. current month), report accurately if 0 rows match the window rather than fabricating totals.
   Present currency clearly and rank top contributors first.
 
+tools:
+  - retrieve_schema_context
+  - run_validated_sql_query
+  - build_sql_citations

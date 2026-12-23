@@ -1,23 +1,24 @@
-"""Zero-dependency rate limiting, request-size guard, and security headers middleware."""
+"""Zero-dependency pure ASGI middleware: streaming body-size guard, rate limit, headers, request ID."""
 
 from __future__ import annotations
 
+import json
 import os
 import threading
 import time
 from collections import deque
+from typing import Any
 
-from fastapi import Request
-from fastapi.responses import JSONResponse
-from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from api.observability import normalize_request_id, reset_request_id, set_request_id
 
 DEFAULT_MAX_REQUEST_BODY_BYTES = 64 * 1024  # 64 KB
+_MUTATING_METHODS = {"POST", "PUT", "PATCH"}
 
 
 class SlidingWindowRateLimiter:
-    """Thread-safe bounded in-memory sliding-window rate limiter keyed by route + client."""
+    """Thread-safe bounded in-memory sliding-window rate limiter keyed by route + client IP."""
 
     def __init__(self, *, max_keys: int = 2048) -> None:
         self._max_keys = max(64, int(max_keys))
@@ -30,7 +31,6 @@ class SlidingWindowRateLimiter:
         cutoff = now - window_seconds
         with self._lock:
             if len(self._buckets) >= self._max_keys and key not in self._buckets:
-                # Evict oldest idle bucket to keep memory strictly bounded.
                 oldest_key = min(
                     self._buckets,
                     key=lambda k: self._buckets[k][-1] if self._buckets[k] else 0.0,
@@ -47,18 +47,56 @@ class SlidingWindowRateLimiter:
             return True, 0.0
 
 
-def _client_key(request: Request) -> str:
-    # Always key primarily by client IP so dropping/rotating cookies cannot bypass rate limiting.
-    client_host = request.client.host if request.client else "unknown"
+def _headers_dict(scope: Scope) -> dict[str, str]:
+    result: dict[str, str] = {}
+    for k, v in scope.get("headers") or []:
+        result[k.decode("latin-1").lower()] = v.decode("latin-1")
+    return result
+
+
+def _client_key(scope: Scope) -> str:
+    # Always key by peer IP so dropping/rotating cookies cannot bypass rate limiting.
+    client = scope.get("client")
+    client_host = client[0] if client and len(client) > 0 else "unknown"
     return f"ip:{client_host}"
 
 
-class ProductionSecurityMiddleware(BaseHTTPMiddleware):
-    """Adds correlation IDs, security headers, body-size limits, and route rate limiting."""
+def _security_headers(request_id: str) -> list[tuple[bytes, bytes]]:
+    return [
+        (b"x-request-id", request_id.encode("latin-1")),
+        (b"x-content-type-options", b"nosniff"),
+        (b"x-frame-options", b"DENY"),
+        (b"referrer-policy", b"strict-origin-when-cross-origin"),
+        (b"cache-control", b"no-store"),
+    ]
+
+
+async def _send_json_error(
+    send: Send,
+    *,
+    status_code: int,
+    detail: str,
+    request_id: str,
+    extra_headers: list[tuple[bytes, bytes]] | None = None,
+) -> None:
+    body = json.dumps({"detail": detail}).encode("utf-8")
+    headers: list[tuple[bytes, bytes]] = [
+        (b"content-type", b"application/json"),
+        (b"content-length", str(len(body)).encode("latin-1")),
+        *_security_headers(request_id),
+    ]
+    if extra_headers:
+        headers.extend(extra_headers)
+    await send({"type": "http.response.start", "status": status_code, "headers": headers})
+    await send({"type": "http.response.body", "body": body, "more_body": False})
+
+
+class ProductionSecurityMiddleware:
+    """Pure ASGI middleware enforcing streaming body-size limits, rate limits, headers, and request IDs."""
 
     def __init__(
         self,
-        app,
+        app: ASGIApp,
         *,
         allowed_origin_set: set[str] | None = None,
         rate_limiter: SlidingWindowRateLimiter | None = None,
@@ -66,88 +104,165 @@ class ProductionSecurityMiddleware(BaseHTTPMiddleware):
         chat_limit_per_min: int | None = None,
         retrieve_limit_per_min: int | None = None,
     ) -> None:
-        super().__init__(app)
+        self.app = app
         self._allowed_origins = allowed_origin_set or set()
         self._limiter = rate_limiter or SlidingWindowRateLimiter()
-        self._max_body_bytes = max_body_bytes or int(
-            os.environ.get("MAX_REQUEST_BODY_BYTES", str(DEFAULT_MAX_REQUEST_BODY_BYTES))
+        self._max_body_bytes = (
+            int(max_body_bytes)
+            if max_body_bytes is not None
+            else max(1, int(os.environ.get("MAX_REQUEST_BODY_BYTES", str(DEFAULT_MAX_REQUEST_BODY_BYTES))))
         )
-        self._chat_limit = chat_limit_per_min or max(
-            1, int(os.environ.get("RATE_LIMIT_CHAT_PER_MINUTE", "20"))
+        self._chat_limit = (
+            int(chat_limit_per_min)
+            if chat_limit_per_min is not None
+            else max(1, int(os.environ.get("RATE_LIMIT_CHAT_PER_MINUTE", "20")))
         )
-        self._retrieve_limit = retrieve_limit_per_min or max(
-            1, int(os.environ.get("RATE_LIMIT_RETRIEVE_PER_MINUTE", "40"))
+        self._retrieve_limit = (
+            int(retrieve_limit_per_min)
+            if retrieve_limit_per_min is not None
+            else max(1, int(os.environ.get("RATE_LIMIT_RETRIEVE_PER_MINUTE", "40")))
         )
 
-    def _cors_headers(self, request: Request) -> dict[str, str]:
-        raw_origin = (request.headers.get("origin") or "").strip()
+    def _cors_headers(self, headers_map: dict[str, str]) -> list[tuple[bytes, bytes]]:
+        raw_origin = (headers_map.get("origin") or "").strip()
         if raw_origin and raw_origin.rstrip("/").lower() in self._allowed_origins:
-            return {
-                "Access-Control-Allow-Origin": raw_origin,
-                "Access-Control-Allow-Credentials": "true",
-                "Vary": "Origin",
-            }
-        return {}
+            return [
+                (b"access-control-allow-origin", raw_origin.encode("latin-1")),
+                (b"access-control-allow-credentials", b"true"),
+                (b"vary", b"Origin"),
+            ]
+        return []
 
-    @staticmethod
-    def _apply_security_headers(response, request_id: str) -> None:
-        response.headers.setdefault("X-Request-ID", request_id)
-        response.headers.setdefault("X-Content-Type-Options", "nosniff")
-        response.headers.setdefault("X-Frame-Options", "DENY")
-        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-        response.headers.setdefault("Cache-Control", "no-store")
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
 
-    async def dispatch(self, request: Request, call_next):
-        req_id = normalize_request_id(request.headers.get("x-request-id"))
+        headers_map = _headers_dict(scope)
+        req_id = normalize_request_id(headers_map.get("x-request-id"))
         token = set_request_id(req_id)
+
         try:
-            # 1. Request body size limit for mutating requests.
-            if request.method in ("POST", "PUT", "PATCH"):
-                content_length = request.headers.get("content-length")
-                if content_length:
+            method = str(scope.get("method") or "GET").upper()
+            path = str(scope.get("path") or "/")
+            cors_hdrs = self._cors_headers(headers_map)
+
+            # 1. Fast-reject clearly invalid/oversized Content-Length before consuming rate-limit quota.
+            if method in _MUTATING_METHODS:
+                raw_cl = headers_map.get("content-length")
+                if raw_cl is not None:
                     try:
-                        if int(content_length) > self._max_body_bytes:
-                            resp = JSONResponse(
-                                status_code=413,
-                                content={"detail": "Request payload exceeds maximum allowed size."},
-                                headers=self._cors_headers(request),
-                            )
-                            self._apply_security_headers(resp, req_id)
-                            return resp
+                        declared_len = int(raw_cl.strip())
                     except ValueError:
-                        pass
+                        await _send_json_error(
+                            send,
+                            status_code=400,
+                            detail="Invalid Content-Length header.",
+                            request_id=req_id,
+                            extra_headers=cors_hdrs,
+                        )
+                        return
+                    if declared_len < 0:
+                        await _send_json_error(
+                            send,
+                            status_code=400,
+                            detail="Invalid Content-Length header.",
+                            request_id=req_id,
+                            extra_headers=cors_hdrs,
+                        )
+                        return
+                    if declared_len > self._max_body_bytes:
+                        await _send_json_error(
+                            send,
+                            status_code=413,
+                            detail="Request payload exceeds maximum allowed size.",
+                            request_id=req_id,
+                            extra_headers=cors_hdrs,
+                        )
+                        return
 
             # 2. Sliding-window rate limiting on expensive endpoints.
-            path = request.url.path
             limit_cfg: tuple[str, int] | None = None
-            if request.method == "POST" and path == "/api/chat":
+            if method == "POST" and path in ("/api/chat", "/api/chat/stream"):
                 limit_cfg = ("chat", self._chat_limit)
-            elif request.method == "POST" and path == "/api/retrieve":
+            elif method == "POST" and path == "/api/retrieve":
                 limit_cfg = ("retrieve", self._retrieve_limit)
 
             if limit_cfg is not None:
                 bucket_name, max_per_min = limit_cfg
                 allowed, retry_after = self._limiter.allow(
-                    f"{bucket_name}:{_client_key(request)}",
+                    f"{bucket_name}:{_client_key(scope)}",
                     limit=max_per_min,
                     window_seconds=60.0,
                 )
                 if not allowed:
-                    headers = {
-                        **self._cors_headers(request),
-                        "Retry-After": str(int(round(retry_after))),
-                    }
-                    resp = JSONResponse(
+                    extra = [*cors_hdrs, (b"retry-after", str(int(round(retry_after))).encode("latin-1"))]
+                    await _send_json_error(
+                        send,
                         status_code=429,
-                        content={"detail": "Rate limit exceeded. Please retry shortly."},
-                        headers=headers,
+                        detail="Rate limit exceeded. Please retry shortly.",
+                        request_id=req_id,
+                        extra_headers=extra,
                     )
-                    self._apply_security_headers(resp, req_id)
-                    return resp
+                    return
 
-            response = await call_next(request)
-            self._apply_security_headers(response, req_id)
-            return response
+            # 3. Enforce MAX_REQUEST_BODY_BYTES strictly on actual streamed bytes (handles chunked & spoofed Content-Length).
+            replay_receive = receive
+            if method in _MUTATING_METHODS:
+                chunks: list[bytes] = []
+                total_bytes = 0
+                disconnected = False
+                while True:
+                    message = await receive()
+                    msg_type = message.get("type")
+                    if msg_type == "http.disconnect":
+                        disconnected = True
+                        break
+                    if msg_type != "http.request":
+                        continue
+                    chunk = bytes(message.get("body") or b"")
+                    total_bytes += len(chunk)
+                    if total_bytes > self._max_body_bytes:
+                        # Stop reading immediately without buffering oversized payloads in memory.
+                        await _send_json_error(
+                            send,
+                            status_code=413,
+                            detail="Request payload exceeds maximum allowed size.",
+                            request_id=req_id,
+                            extra_headers=cors_hdrs,
+                        )
+                        return
+                    if chunk:
+                        chunks.append(chunk)
+                    if not message.get("more_body", False):
+                        break
+
+                if disconnected:
+                    return
+
+                full_body = b"".join(chunks)
+                sent_body = False
+
+                async def _replay_receive() -> Message:
+                    nonlocal sent_body
+                    if not sent_body:
+                        sent_body = True
+                        return {"type": "http.request", "body": full_body, "more_body": False}
+                    return await receive()
+
+                replay_receive = _replay_receive
+
+            # 3. Inject security headers & correlation ID onto every outgoing HTTP response.
+            async def _send_with_headers(message: Message) -> None:
+                if message.get("type") == "http.response.start":
+                    existing_headers = list(message.get("headers") or [])
+                    existing_names = {k.lower() for k, _ in existing_headers}
+                    for name, value in _security_headers(req_id):
+                        if name not in existing_names:
+                            existing_headers.append((name, value))
+                    message = {**message, "headers": existing_headers}
+                await send(message)
+
+            await self.app(scope, replay_receive, _send_with_headers)
         finally:
             reset_request_id(token)
-

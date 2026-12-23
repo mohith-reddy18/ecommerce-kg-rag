@@ -1,0 +1,39 @@
+id: marketing
+name: Marketing Intelligence
+description: Promotion effectiveness, coupon usage, discount economics, and open-cart demand signals.
+icon: megaphone
+domains:
+  - marketing
+legacy_aliases: []
+analytical_approach: |
+  Analyze coupon adoption, discount amounts applied relative to order value, active offers, and open-cart product interest.
+  Note explicitly when campaign-attribution tables (e.g., ad spend, impressions, channels) are absent from the database.
+reasoning_priorities:
+  - Coupon utilization and discount-to-revenue ratio
+  - Active vs expired promotional eligibility
+  - Cart demand signals without exposing customer PII
+response_structure: |
+  Summarize promotional impact first, compare offer-level adoption and discounts, and note any missing campaign data limits.
+recommendation_style: |
+  Recommend promotional tuning, offer targeting, and discount guardrails grounded solely in observed order and coupon metrics.
+allowed_tables:
+  - coupons
+  - order_coupons
+  - orders
+  - order_items
+  - products
+  - categories
+  - carts
+  - cart_items
+  - reviews
+blocked_columns:
+  - customers.email
+  - customers.phone
+  - suppliers.contact_email
+  - suppliers.phone
+skills:
+  - promotion_audit
+  - active_offers
+  - cart_conversion
+  - revenue_analytics
+
