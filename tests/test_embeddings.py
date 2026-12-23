@@ -284,6 +284,71 @@ class EmbeddingsUnitTests(unittest.TestCase):
             self.assertEqual(t_hits[0]["table_name"], "customers")
             self.assertEqual(c_hits[0]["table_name"], "customers")
 
+    def test_embedding_provider_selection_and_validation(self) -> None:
+        from embeddings.embedder import get_embedding_provider
+
+        with patch.dict("os.environ", {"EMBEDDING_PROVIDER": "onnx"}):
+            self.assertEqual(get_embedding_provider(), "onnx")
+        with patch.dict("os.environ", {"EMBEDDING_PROVIDER": "TORCH"}):
+            self.assertEqual(get_embedding_provider(), "torch")
+        with patch.dict("os.environ", {"EMBEDDING_PROVIDER": "unsupported_backend"}):
+            with self.assertRaises(EmbeddingModelError):
+                get_embedding_provider()
+
+    def test_onnx_embedder_dimensions_normalization_reuse_and_torch_parity(self) -> None:
+        embedder_onnx = SchemaEmbedder(model_name=DEFAULT_EMBEDDING_MODEL, provider="onnx")
+        embedder_onnx_2 = SchemaEmbedder(model_name=DEFAULT_EMBEDDING_MODEL, provider="onnx")
+        self.assertEqual(embedder_onnx.provider, "onnx")
+        self.assertEqual(embedder_onnx.embedding_dimension, DEFAULT_EMBEDDING_DIMENSION)
+        self.assertIs(embedder_onnx._model, embedder_onnx_2._model)
+
+        queries = [
+            "List active customer emails",
+            "What products did Priya Sharma order and in what quantities?",
+            "Show total revenue by category for delivered orders",
+        ]
+        # Multiple consecutive requests stay normalized and 384-dimensional
+        onnx_vecs: list[list[float]] = []
+        for q in queries:
+            vec = embedder_onnx.embed_texts([q])[0]
+            self.assertEqual(len(vec), DEFAULT_EMBEDDING_DIMENSION)
+            norm = math.sqrt(sum(x * x for x in vec))
+            self.assertAlmostEqual(norm, 1.0, places=4)
+            onnx_vecs.append(vec)
+
+        embedder_torch = SchemaEmbedder(model_name=DEFAULT_EMBEDDING_MODEL, provider="torch")
+        torch_vecs = embedder_torch.embed_texts(queries)
+        for ov, tv in zip(onnx_vecs, torch_vecs):
+            cosine = sum(a * b for a, b in zip(ov, tv))
+            self.assertGreaterEqual(cosine, 0.9999)
+
+    @unittest.skipUnless(
+        has_valid_neo4j_config(),
+        "Live AuraDB credentials not configured; skipping live ONNX Neo4j retrieval check.",
+    )
+    def test_onnx_neo4j_hybrid_retrieval_matches_torch(self) -> None:
+        from retrieval.hybrid_retriever import HybridRetriever
+
+        query = "What products did Priya Sharma order and in what quantities?"
+        with Neo4jConnectionManager() as conn:
+            ret_torch = HybridRetriever(
+                embedder=SchemaEmbedder(model_name=DEFAULT_EMBEDDING_MODEL, provider="torch"),
+                neo4j_conn=conn,
+            ).retrieve(query, top_k=8, max_tables=9)
+            ret_onnx = HybridRetriever(
+                embedder=SchemaEmbedder(model_name=DEFAULT_EMBEDDING_MODEL, provider="onnx"),
+                neo4j_conn=conn,
+            ).retrieve(query, top_k=8, max_tables=9)
+
+        self.assertEqual(
+            [t.table_name for t in ret_torch.tables],
+            [t.table_name for t in ret_onnx.tables],
+        )
+        self.assertEqual(
+            [r.id for r in ret_torch.relationships],
+            [r.id for r in ret_onnx.relationships],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

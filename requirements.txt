@@ -3,6 +3,10 @@ python-dotenv
 PyYAML
 networkx
 sentence-transformers
+onnxruntime
+tokenizers
+huggingface-hub
+numpy
 neo4j
 fastapi
 uvicorn

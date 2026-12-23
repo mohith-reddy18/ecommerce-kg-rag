@@ -42,4 +42,6 @@ services:
         value: "100"
       - key: SQL_TIMEOUT_SECONDS
         value: "5.0"
+      - key: EMBEDDING_PROVIDER
+        value: onnx
 

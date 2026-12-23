@@ -243,7 +243,10 @@ class EcommerceRAGService:
     def _get_retriever(self) -> HybridRetriever:
         with self._component_lock:
             if self._retriever is None:
-                embedder = SchemaEmbedder(model_name=self.settings.embedding_model)
+                embedder = SchemaEmbedder(
+                    model_name=self.settings.embedding_model,
+                    provider=self.settings.embedding_provider,
+                )
                 vector_store = self._get_vector_store(embedding_dimension=embedder.embedding_dimension)
                 neo4j_conn = None
                 try:

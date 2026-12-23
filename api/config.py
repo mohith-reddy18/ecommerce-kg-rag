@@ -10,7 +10,11 @@ from dotenv import load_dotenv
 
 from db.connection import PROJECT_ROOT
 from db.schema_extractor import DEFAULT_SCHEMA_JSON_PATH
-from embeddings.embedder import DEFAULT_EMBEDDING_MODEL
+from embeddings.embedder import (
+    DEFAULT_EMBEDDING_MODEL,
+    DEFAULT_EMBEDDING_PROVIDER,
+    get_embedding_provider,
+)
 from embeddings.neo4j_vector_store import (
     DEFAULT_COLUMN_VECTOR_INDEX,
     DEFAULT_TABLE_VECTOR_INDEX,
@@ -73,6 +77,7 @@ class AppSettings:
     sql_timeout_seconds: float
     retrieval_top_k: int
     retrieval_max_tables: int
+    embedding_provider: str = DEFAULT_EMBEDDING_PROVIDER
 
 
 def load_settings(env_path: Path | str | None = None) -> AppSettings:
@@ -101,4 +106,5 @@ def load_settings(env_path: Path | str | None = None) -> AppSettings:
         sql_timeout_seconds=max(0.5, float(os.environ.get("SQL_TIMEOUT_SECONDS", "5.0"))),
         retrieval_top_k=max(1, int(os.environ.get("RETRIEVAL_TOP_K", "8"))),
         retrieval_max_tables=max(1, int(os.environ.get("RETRIEVAL_MAX_TABLES", "9"))),
+        embedding_provider=get_embedding_provider(),
     )
