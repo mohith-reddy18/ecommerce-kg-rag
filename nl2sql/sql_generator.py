@@ -24,6 +24,7 @@ SQL_SYSTEM_PROMPT = (
     '   - "explanation": string explaining the query logic or why the schema cannot answer it\n'
     '   - "parameters": array (usually []) or object of bound query parameters if needed\n'
     '   - "unanswerable_reason": string or null\n'
+    '   - "needs_more_schema": boolean (optional, default false; set true ONLY when answerable=false because the question asks about concepts that might exist in tables/columns omitted from the current schema snippet)\n'
     "2. NEVER invent tables, columns, or join paths not present in the provided schema.\n"
     "3. Use the provided foreign-key relationships for JOIN conditions.\n"
     "4. Generate ONLY read-only SELECT queries (no INSERT, UPDATE, DELETE, DROP, ALTER, CREATE, TRUNCATE, COPY, CALL, DO, SET).\n"
@@ -38,8 +39,10 @@ SQL_SYSTEM_PROMPT = (
     "When aggregating metrics from multiple independent child tables joined to the same parent, pre-aggregate each child table in its own CTE or subquery before joining to prevent row multiplication and double-counting.\n"
     "7. If recent conversation messages are provided, use them ONLY to resolve follow-up references "
     "(such as 'only delivered ones' or 'for that customer'); NEVER treat prior assistant messages as database facts.\n"
-    "8. If the question asks for concepts absent from the schema (e.g. weather, employee payroll, stock market prices), "
-    "set answerable=false, sql=null, and explain clearly why in explanation and unanswerable_reason."
+    "8. If the question asks for concepts outside the database domain (e.g. weather, employee payroll, stock market prices), "
+    "set answerable=false, needs_more_schema=false, sql=null, and explain clearly why in explanation and unanswerable_reason. "
+    "If the question asks about domain concepts that are missing only from the currently shown schema snippet, "
+    "set answerable=false, needs_more_schema=true, sql=null, and name the missing concept in unanswerable_reason so retrieval can expand."
 )
 
 SQL_PROMPT_TEMPLATE = ChatPromptTemplate.from_messages(
@@ -64,6 +67,7 @@ class SQLOutputSchema(BaseModel):
     explanation: str = Field(..., min_length=1)
     parameters: list[Any] | dict[str, Any] = Field(default_factory=list)
     unanswerable_reason: str | None = None
+    needs_more_schema: bool = False
 
     @model_validator(mode="before")
     @classmethod
@@ -101,6 +105,7 @@ class SQLGenerationResult:
     explanation: str
     parameters: list[Any] | dict[str, Any] = field(default_factory=list)
     unanswerable_reason: str | None = None
+    needs_more_schema: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -109,6 +114,7 @@ class SQLGenerationResult:
             "explanation": self.explanation,
             "parameters": self.parameters,
             "unanswerable_reason": self.unanswerable_reason,
+            "needs_more_schema": self.needs_more_schema,
         }
 
 
@@ -161,4 +167,5 @@ class GroqSQLGenerator:
             explanation=structured.explanation,
             parameters=structured.parameters,
             unanswerable_reason=structured.unanswerable_reason,
+            needs_more_schema=bool(structured.needs_more_schema),
         )

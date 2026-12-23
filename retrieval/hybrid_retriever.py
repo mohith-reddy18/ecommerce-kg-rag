@@ -316,7 +316,7 @@ class HybridRetriever:
         try:
             table_rows = vector_store.query_similar_tables(
                 query_vector,
-                top_k=min(max(4, top_k // 2 + 1), 6),
+                top_k=max(4, top_k // 2 + 1),
             )
             col_rows = vector_store.query_similar_columns(
                 query_vector,
@@ -552,7 +552,7 @@ class HybridRetriever:
             strong_seeds = [seed_tables[0]]
 
         if expand_neighbors and max_tables >= 5:
-            seed_budget = min(len(strong_seeds), 4)
+            seed_budget = min(len(strong_seeds), max(4, max_tables - 2))
         else:
             seed_budget = max(1, min(len(strong_seeds), max_tables))
         top_seeds = strong_seeds[:seed_budget]

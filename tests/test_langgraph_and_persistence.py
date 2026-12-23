@@ -251,6 +251,114 @@ class LangGraphWorkflowTests(unittest.TestCase):
         self.assertEqual(final_state["workflow_status"], "validation_error")
         self.assertIn("validation failed", (final_state["error"] or "").lower())
 
+    def test_expand_retrieval_retries_once_when_more_schema_found_and_stops_when_not(self) -> None:
+        base_res = _sample_retrieval()
+        expanded_res = RetrievalResult(
+            question="expanded",
+            tables=list(base_res.tables)
+            + [
+                RetrievedTable(
+                    table_name="carts",
+                    description="Shopping carts.",
+                    primary_keys=["cart_id"],
+                    score=0.5,
+                    selection_reason="Expanded retrieval",
+                    is_seed=True,
+                    columns=[RetrievedColumn("cart_id", "INTEGER", "PK", True, False)],
+                )
+            ],
+            relationships=base_res.relationships,
+            semantic_hits=base_res.semantic_hits,
+            prompt_context="Table customers, Table orders, Table carts",
+        )
+
+        class _ExpandingRetriever:
+            def __init__(self, *, return_new: bool) -> None:
+                self.calls = 0
+                self.return_new = return_new
+
+            def retrieve(self, question: str, top_k: int = 8, max_tables: int = 9):
+                del question, top_k, max_tables
+                self.calls += 1
+                if self.calls == 1 or not self.return_new:
+                    return base_res
+                return expanded_res
+
+        class _NeedsSchemaSQLGen:
+            def __init__(self) -> None:
+                self.calls = 0
+
+            def generate_sql(self, question, retrieval_result, conversation_history=None, validation_feedback=None):
+                del question, conversation_history, validation_feedback
+                self.calls += 1
+                names = {t.table_name for t in retrieval_result.tables}
+                if "carts" in names:
+                    return SQLGenerationResult(
+                        answerable=True,
+                        sql="SELECT customer_id, first_name FROM customers LIMIT 3",
+                        explanation="Answered after schema expansion.",
+                    )
+                return SQLGenerationResult(
+                    answerable=False,
+                    sql=None,
+                    explanation="Missing cart table.",
+                    unanswerable_reason="Missing cart table.",
+                    needs_more_schema=True,
+                )
+
+        # Case 1: New table found -> retries SQL once and completes
+        r_ok = _ExpandingRetriever(return_new=True)
+        g_ok = _NeedsSchemaSQLGen()
+        wf_ok = EcommerceRAGWorkflow(
+            get_retriever=lambda: r_ok,
+            get_sql_generator=lambda: g_ok,
+            get_sql_validator=lambda: SQLValidator(
+                schema_path=DEFAULT_SCHEMA_JSON_PATH, validate_via_db=False
+            ),
+            get_sql_executor=lambda: _FakeExecutor(),
+            get_answer_generator=lambda: _StubAnswerGen(),
+            checkpointer=InMemorySaver(),
+        )
+        tid1 = str(uuid.uuid4())
+        state1 = wf_ok.run(
+            build_initial_turn_state(
+                question="Show customers and carts",
+                thread_id=tid1,
+                session_id=str(uuid.uuid4()),
+            ),
+            thread_id=tid1,
+        )
+        self.assertEqual(r_ok.calls, 2)
+        self.assertEqual(g_ok.calls, 2)
+        self.assertEqual(state1["retrieval_retry_count"], 1)
+        self.assertEqual(state1["workflow_status"], "completed")
+
+        # Case 2: No new tables found -> stops without a wasted second Groq SQL call
+        r_no_new = _ExpandingRetriever(return_new=False)
+        g_no_new = _NeedsSchemaSQLGen()
+        wf_no_new = EcommerceRAGWorkflow(
+            get_retriever=lambda: r_no_new,
+            get_sql_generator=lambda: g_no_new,
+            get_sql_validator=lambda: SQLValidator(
+                schema_path=DEFAULT_SCHEMA_JSON_PATH, validate_via_db=False
+            ),
+            get_sql_executor=lambda: _FakeExecutor(),
+            get_answer_generator=lambda: _StubAnswerGen(),
+            checkpointer=InMemorySaver(),
+        )
+        tid2 = str(uuid.uuid4())
+        state2 = wf_no_new.run(
+            build_initial_turn_state(
+                question="Show customers and unknown concept",
+                thread_id=tid2,
+                session_id=str(uuid.uuid4()),
+            ),
+            thread_id=tid2,
+        )
+        self.assertEqual(r_no_new.calls, 2)
+        self.assertEqual(g_no_new.calls, 1)
+        self.assertEqual(state2["workflow_status"], "unanswerable")
+
     def test_insufficient_context_routes_to_unanswerable(self) -> None:
         sql_gen = _ScriptedRetryingSQLGen()
         wf = EcommerceRAGWorkflow(

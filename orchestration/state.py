@@ -37,6 +37,8 @@ class RAGState(TypedDict, total=False):
     sql_explanation: str | None
     sql_parameters: list[Any] | dict[str, Any]
     unanswerable_reason: str | None
+    needs_more_schema: bool
+    retrieval_retry_count: int
     validation_errors: list[str]
     retry_count: int
     last_step_status: str
@@ -74,6 +76,8 @@ def build_initial_turn_state(
         sql_explanation=None,
         sql_parameters=[],
         unanswerable_reason=None,
+        needs_more_schema=False,
+        retrieval_retry_count=0,
         validation_errors=[],
         retry_count=0,
         last_step_status="",

@@ -24,6 +24,7 @@ from sql_guard.validator import SQLValidationError, SQLValidator
 logger = logging.getLogger(__name__)
 
 MAX_SQL_REGENERATION_ATTEMPTS = 1
+MAX_RETRIEVAL_EXPANSION_ATTEMPTS = 1
 
 
 class EcommerceRAGWorkflow:
@@ -58,6 +59,7 @@ class EcommerceRAGWorkflow:
     def _build_graph(self) -> StateGraph:
         builder = StateGraph(RAGState)
         builder.add_node("retrieve_context", self._node_retrieve_context)
+        builder.add_node("expand_retrieval", self._node_expand_retrieval)
         builder.add_node("generate_sql", self._node_generate_sql)
         builder.add_node("validate_and_execute", self._node_validate_and_execute)
         builder.add_node("handle_validation_error", self._node_handle_validation_error)
@@ -78,6 +80,15 @@ class EcommerceRAGWorkflow:
             self._route_after_sql_generation,
             {
                 "validate_and_execute": "validate_and_execute",
+                "expand_retrieval": "expand_retrieval",
+                "unanswerable": "handle_unanswerable",
+            },
+        )
+        builder.add_conditional_edges(
+            "expand_retrieval",
+            self._route_after_expand_retrieval,
+            {
+                "retry_sql": "generate_sql",
                 "unanswerable": "handle_unanswerable",
             },
         )
@@ -188,6 +199,62 @@ class EcommerceRAGWorkflow:
             "sql_explanation": res.explanation,
             "sql_parameters": res.parameters,
             "unanswerable_reason": res.unanswerable_reason,
+            "needs_more_schema": bool(getattr(res, "needs_more_schema", False)),
+            "timings": timings,
+        }
+
+    def _node_expand_retrieval(self, state: RAGState) -> dict[str, Any]:
+        t0 = time.monotonic()
+        retries = int(state.get("retrieval_retry_count") or 0) + 1
+        question = str(state["question"]).strip()
+        missing_hint = str(state.get("unanswerable_reason") or "").strip()
+        expanded_query = f"{question} — {missing_hint}".strip() if missing_hint else question
+
+        existing_tables = list(state.get("retrieved_tables") or [])
+        existing_names = {str(t.get("table_name", "")) for t in existing_tables}
+        existing_rels = list(state.get("relevant_relationships") or [])
+
+        top_k_val = int(state.get("timings", {}).get("top_k_override") or self._default_top_k)
+        wider_top_k = max(top_k_val * 2, 16)
+        wider_max_tables = max(self._default_max_tables * 2, len(existing_tables) + 4)
+
+        retriever: HybridRetriever = self._get_retriever()
+        retrieval = retriever.retrieve(
+            question=expanded_query,
+            top_k=wider_top_k,
+            max_tables=wider_max_tables,
+        )
+        r_dict = retrieval.to_dict()
+        new_tables = r_dict["tables"]
+        new_names = {str(t.get("table_name", "")) for t in new_tables}
+        found_new = bool(new_names - existing_names)
+
+        elapsed_ms = (time.monotonic() - t0) * 1000.0
+        timings = dict(state.get("timings") or {})
+        timings["retrieval_ms"] = round(timings.get("retrieval_ms", 0.0) + elapsed_ms, 2)
+        log_memory_stage(
+            "workflow.expand_retrieval",
+            extra=f"attempt={retries}, found_new={found_new}, tables={len(new_tables)}",
+        )
+
+        if not found_new:
+            return {
+                "retrieval_retry_count": retries,
+                "needs_more_schema": False,
+                "retrieved_tables": existing_tables,
+                "relevant_relationships": existing_rels,
+                "last_step_status": "no_new_schema",
+                "timings": timings,
+            }
+
+        return {
+            "retrieval_retry_count": retries,
+            "needs_more_schema": False,
+            "retrieved_context": retrieval.prompt_context,
+            "retrieved_tables": new_tables,
+            "relevant_relationships": r_dict["relationships"],
+            "semantic_hits": [],
+            "last_step_status": "expanded_schema",
             "timings": timings,
         }
 
@@ -342,7 +409,16 @@ class EcommerceRAGWorkflow:
     def _route_after_sql_generation(state: RAGState) -> str:
         if state.get("answerable") and state.get("generated_sql"):
             return "validate_and_execute"
+        if (
+            state.get("needs_more_schema")
+            and int(state.get("retrieval_retry_count") or 0) < MAX_RETRIEVAL_EXPANSION_ATTEMPTS
+        ):
+            return "expand_retrieval"
         return "unanswerable"
+
+    @staticmethod
+    def _route_after_expand_retrieval(state: RAGState) -> str:
+        return "retry_sql" if state.get("last_step_status") == "expanded_schema" else "unanswerable"
 
     @staticmethod
     def _route_after_validate_and_execute(state: RAGState) -> str:
