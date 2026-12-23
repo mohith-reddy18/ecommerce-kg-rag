@@ -221,6 +221,39 @@ class NL2SQLAndPostgresGuardUnitTests(unittest.TestCase):
         )
         self.assertIn("%s", q_pos.validated_sql)
 
+    def test_validator_allows_aliased_ctes_and_rejects_unknown_aliases(self) -> None:
+        cte_sql = (
+            "WITH order_summary AS ("
+            "  SELECT customer_id, COUNT(*) AS num_orders, SUM(total_amount) AS total_spent "
+            "  FROM orders GROUP BY customer_id"
+            "), review_summary AS ("
+            "  SELECT customer_id, COUNT(*) AS num_reviews, AVG(rating) AS avg_rating "
+            "  FROM reviews GROUP BY customer_id"
+            ") "
+            "SELECT c.first_name, c.last_name, o.num_orders, o.total_spent, "
+            "r.num_reviews, r.avg_rating "
+            "FROM customers c "
+            "JOIN order_summary o ON c.customer_id = o.customer_id "
+            "LEFT JOIN review_summary r ON c.customer_id = r.customer_id "
+            "ORDER BY o.total_spent DESC LIMIT 3"
+        )
+        validated = self.validator.validate(cte_sql)
+        self.assertEqual(validated.referenced_tables, ["customers", "orders", "reviews"])
+
+        # Same alias reused on both physical table inside CTE and CTE itself in outer query
+        reused_alias_sql = (
+            "WITH order_summary AS ("
+            "  SELECT o.customer_id, COUNT(*) AS num_orders FROM orders o GROUP BY o.customer_id"
+            ") "
+            "SELECT c.first_name, o.num_orders "
+            "FROM customers c JOIN order_summary o ON c.customer_id = o.customer_id LIMIT 3"
+        )
+        self.assertIn("orders", self.validator.validate(reused_alias_sql).referenced_tables)
+
+        # Genuine unknown aliases must still be rejected
+        with self.assertRaises(SQLValidationError):
+            self.validator.validate("SELECT z.customer_id FROM customers c")
+
     def test_validator_enforces_max_rows_limit(self) -> None:
         v_no_limit = self.validator.validate("SELECT customer_id, first_name FROM customers")
         self.assertTrue(v_no_limit.limit_enforced_by_wrapper)

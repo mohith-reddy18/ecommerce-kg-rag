@@ -325,8 +325,10 @@ class SQLValidator:
                 )
 
         cte_names = self._extract_cte_names(sanitized)
-        alias_to_table, referenced_tables = self._extract_and_validate_tables(sanitized, cte_names)
-        self._validate_qualified_columns(sanitized, alias_to_table, cte_names)
+        alias_to_table, referenced_tables, cte_aliases = self._extract_and_validate_tables(
+            sanitized, cte_names
+        )
+        self._validate_qualified_columns(sanitized, alias_to_table, cte_names, cte_aliases)
         self._validate_join_conditions(sanitized, alias_to_table)
 
         # 4. Normalize parameter placeholders for psycopg and enforce configurable max_rows LIMIT.
@@ -362,10 +364,11 @@ class SQLValidator:
         self,
         sanitized_sql: str,
         cte_names: set[str],
-    ) -> tuple[dict[str, str], set[str]]:
-        """Extract FROM/JOIN physical tables and aliases, verifying all tables exist."""
+    ) -> tuple[dict[str, str], set[str], set[str]]:
+        """Extract FROM/JOIN physical tables, aliases, and CTE aliases, verifying all tables exist."""
         alias_to_table: dict[str, str] = {}
         referenced_tables: set[str] = set()
+        cte_aliases: set[str] = set()
 
         sql_clause_keywords = {
             "WHERE",
@@ -446,6 +449,11 @@ class SQLValidator:
                     raise SQLValidationError(forbidden_tbl)
 
                 if not raw_schema and lower_table in cte_names:
+                    raw_alias = item_match.group(3)
+                    if raw_alias:
+                        alias = _strip_identifier_quotes(raw_alias)
+                        if alias.upper() not in sql_clause_keywords:
+                            cte_aliases.add(alias.lower())
                     continue
 
                 matched_table = next(
@@ -472,15 +480,17 @@ class SQLValidator:
                 "Query must reference at least one valid table from the e-commerce schema."
             )
 
-        return alias_to_table, referenced_tables
+        return alias_to_table, referenced_tables, cte_aliases
 
     def _validate_qualified_columns(
         self,
         sanitized_sql: str,
         alias_to_table: dict[str, str],
         cte_names: set[str],
+        cte_aliases: set[str] | None = None,
     ) -> None:
         """Verify every table.column or alias.column reference exists in the schema."""
+        virtual_aliases = set(cte_names) | set(cte_aliases or ())
         subquery_aliases: set[str] = set()
         for m in re.finditer(
             r"\)\s*(?:AS\s+)?([A-Za-z_][A-Za-z0-9_]*)",
@@ -509,7 +519,7 @@ class SQLValidator:
                 qualifier = first
                 col_name = second
 
-            if qualifier in cte_names or qualifier in subquery_aliases:
+            if qualifier in virtual_aliases or qualifier in subquery_aliases:
                 continue
 
             if qualifier not in alias_to_table:
