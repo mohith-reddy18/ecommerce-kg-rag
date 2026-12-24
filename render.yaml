@@ -44,4 +44,6 @@ services:
         value: "5.0"
       - key: EMBEDDING_PROVIDER
         value: onnx
+      - key: AUTHORIZED_PERSONAS
+        value: overall_bi,customers,inventory,marketing,products,sales
 

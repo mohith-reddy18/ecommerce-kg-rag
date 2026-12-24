@@ -283,6 +283,11 @@ class FrontendAndDeploymentAuditTests(unittest.TestCase):
         self.assertEqual(env_map["APP_ENV"]["value"], "production")
         self.assertEqual(env_map["POSTGRES_SSLMODE"]["value"], "require")
         self.assertEqual(env_map["CORS_ORIGINS"]["value"], "https://ecommerce-kg-rag-hb7j.vercel.app")
+        self.assertEqual(env_map["EMBEDDING_PROVIDER"]["value"], "onnx")
+        self.assertEqual(
+            set(env_map["AUTHORIZED_PERSONAS"]["value"].split(",")),
+            {"overall_bi", "customers", "inventory", "marketing", "products", "sales"},
+        )
 
         vercel_cfg = json.loads((PROJECT_ROOT / "frontend" / "vercel.json").read_text(encoding="utf-8"))
         self.assertEqual(vercel_cfg["outputDirectory"], "dist")
