@@ -8,6 +8,5 @@ instructions: |
   Present findings neutrally and empathetically.
 
 tools:
+  - triage_verified_reviews
   - search_similar_columns
-  - retrieve_schema_context
-  - run_validated_sql_query

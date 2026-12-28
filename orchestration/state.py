@@ -30,11 +30,19 @@ class RAGState(TypedDict, total=False):
     persona_domains: list[str]
     loaded_skills: list[str]
     loaded_skill_instructions: str
+    active_persona_skills: list[str] | None
     unlocked_tools: list[str]
     skill_tool_owners: dict[str, str]
     skill_tool_calls: list[dict[str, Any]]
     agent_tool_calls: list[dict[str, Any]]
     agent_executed_sql: bool
+    agent_has_pdf_evidence: bool
+    agent_has_graph_evidence: bool
+    pdf_chunks: list[dict[str, Any]]
+    pdf_citations: list[dict[str, Any]]
+    graph_evidence: list[dict[str, Any]]
+    required_sources: list[str]
+    source_status: dict[str, Any]
     # Effective RBAC data bounds for this turn (always freshly set; never inherited from checkpoints)
     authorized_allowed_tables: list[str] | None
     authorized_blocked_columns: list[str]
@@ -80,6 +88,7 @@ def build_initial_turn_state(
     persona_domains: list[str] | None = None,
     authorized_allowed_tables: list[str] | None = None,
     authorized_blocked_columns: list[str] | None = None,
+    active_persona_skills: list[str] | None = None,
 ) -> RAGState:
     """Reset all per-turn fields explicitly so checkpointed state never leaks between turns."""
     return RAGState(
@@ -93,11 +102,21 @@ def build_initial_turn_state(
         persona_domains=list(persona_domains or []),
         loaded_skills=[],
         loaded_skill_instructions="",
+        active_persona_skills=(
+            list(active_persona_skills) if active_persona_skills is not None else None
+        ),
         unlocked_tools=[],
         skill_tool_owners={},
         skill_tool_calls=[],
         agent_tool_calls=[],
         agent_executed_sql=False,
+        agent_has_pdf_evidence=False,
+        agent_has_graph_evidence=False,
+        pdf_chunks=[],
+        pdf_citations=[],
+        graph_evidence=[],
+        required_sources=[],
+        source_status={},
         authorized_allowed_tables=(
             list(authorized_allowed_tables) if authorized_allowed_tables is not None else None
         ),

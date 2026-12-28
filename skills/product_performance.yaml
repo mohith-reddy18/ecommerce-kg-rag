@@ -8,6 +8,5 @@ instructions: |
   Keep summaries concise and business-oriented.
 
 tools:
-  - retrieve_schema_context
-  - run_validated_sql_query
+  - analyze_product_performance
   - build_sql_citations

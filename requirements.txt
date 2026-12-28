@@ -18,4 +18,10 @@ langchain-core
 langchain-groq
 langgraph
 langgraph-checkpoint-postgres
+pymupdf
+chromadb
+pytesseract
+Pillow
+python-multipart
+google-genai
 pytest

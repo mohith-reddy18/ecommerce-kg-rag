@@ -9,6 +9,5 @@ instructions: |
   Keep answers precise on statuses, methods, and exact amounts.
 
 tools:
-  - retrieve_schema_context
-  - run_validated_sql_query
+  - reconcile_payments
   - build_sql_citations

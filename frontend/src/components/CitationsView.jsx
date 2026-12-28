@@ -4,6 +4,7 @@ import {
   BookOpen,
   Columns3,
   Database,
+  FileText,
   GitBranch,
   Info,
   Key,
@@ -110,10 +111,37 @@ export default function CitationsView({
             <Layers size={14} />
             {citations.contextTables.length} Additional Context Tables
           </span>
+          {Array.isArray(data.pdf_citations) && data.pdf_citations.length > 0 && (
+            <span className="stat-pill">
+              <FileText size={14} />
+              {data.pdf_citations.length} PDF Page Citation{data.pdf_citations.length === 1 ? "" : "s"}
+            </span>
+          )}
         </div>
       </div>
 
-      {!citations.hasVerifiedSources && (
+      {Array.isArray(data.pdf_citations) && data.pdf_citations.length > 0 && (
+        <div className="panel-card">
+          <h3>
+            <FileText size={16} /> PDF Document Sources
+          </h3>
+          <div className="citations-pdf-list">
+            {data.pdf_citations.map((pc, idx) => (
+              <div key={`${pc.document_id || pc.filename}-${pc.page_number}-${idx}`} className="citations-pdf-card">
+                <div className="citations-pdf-head">
+                  <span>
+                    {pc.filename} — Page {pc.page_number}
+                  </span>
+                  <span className="role-pill-soft">{pc.extraction_method || "digital"}</span>
+                </div>
+                {pc.excerpt && <p className="citations-pdf-excerpt">{pc.excerpt}</p>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {!citations.hasVerifiedSources && !(Array.isArray(data.pdf_citations) && data.pdf_citations.length > 0) && (
         <div className="panel-card">
           <div className="chat-citations-empty">
             <Info size={16} />

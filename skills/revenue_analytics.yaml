@@ -10,6 +10,5 @@ instructions: |
   Present currency clearly and rank top contributors first.
 
 tools:
-  - retrieve_schema_context
-  - run_validated_sql_query
+  - analyze_revenue
   - build_sql_citations

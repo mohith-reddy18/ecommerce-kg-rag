@@ -75,6 +75,15 @@ APP_TABLE_STATEMENTS: list[str] = [
         ON chat_messages (thread_id, role, client_request_id)
         WHERE client_request_id IS NOT NULL;
     """,
+    """
+    CREATE TABLE IF NOT EXISTS app_session_persona_skills (
+        session_id UUID NOT NULL REFERENCES app_sessions(session_id) ON DELETE CASCADE,
+        persona_id TEXT NOT NULL,
+        skill_ids_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (session_id, persona_id)
+    );
+    """,
 ]
 
 

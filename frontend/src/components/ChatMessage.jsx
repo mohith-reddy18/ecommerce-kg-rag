@@ -1,5 +1,5 @@
 import React, { useMemo } from "react";
-import { AlertCircle, BookOpen, Clock, Database, GitBranch, Info, Sparkles, Table2, Terminal, User } from "lucide-react";
+import { AlertCircle, BookOpen, Clock, Database, FileText, GitBranch, Info, Sparkles, Table2, Terminal, User } from "lucide-react";
 import { buildResponseCitations } from "../utils/querySubgraph.js";
 import ExecutionTimeline from "./ExecutionTimeline.jsx";
 
@@ -43,6 +43,7 @@ export default function ChatMessage({ message, isSelected, onViewCitations }) {
   const hasInspectableEvidence = Boolean(
     !message.error &&
       (citations?.inlineCitations?.length > 0 ||
+        (data.pdf_citations && data.pdf_citations.length > 0) ||
         (data.retrieved_tables && data.retrieved_tables.length > 0) ||
         data.generated_sql)
   );
@@ -103,8 +104,9 @@ export default function ChatMessage({ message, isSelected, onViewCitations }) {
           )}
 
         {!message.error && citations && (
-          <div className="chat-citations-box" aria-label="Database sources used">
-            {citations.hasVerifiedSources && citations.inlineCitations.length > 0 ? (
+          <div className="chat-citations-box" aria-label="Sources used">
+            {(citations.hasVerifiedSources && citations.inlineCitations.length > 0) ||
+            (Array.isArray(data.pdf_citations) && data.pdf_citations.length > 0) ? (
               <>
                 <div className="chat-citations-label">Sources Used:</div>
                 <div className="chat-citations-list">
@@ -138,6 +140,18 @@ export default function ChatMessage({ message, isSelected, onViewCitations }) {
                       )}
                     </button>
                   ))}
+                  {Array.isArray(data.pdf_citations) &&
+                    data.pdf_citations.map((pdfCite, idx) => (
+                      <span
+                        key={`pdf-${pdfCite.document_id || pdfCite.filename}-${pdfCite.page_number}-${idx}`}
+                        className="chat-citation-chip chat-citation-chip-pdf"
+                        title={pdfCite.excerpt || "Retrieved PDF excerpt"}
+                      >
+                        <FileText size={12} />
+                        <span className="citation-chip-name">{pdfCite.filename}</span>
+                        <span className="citation-chip-cols">p. {pdfCite.page_number}</span>
+                      </span>
+                    ))}
                 </div>
               </>
             ) : (
@@ -145,8 +159,8 @@ export default function ChatMessage({ message, isSelected, onViewCitations }) {
                 <Info size={13} />
                 <span>
                   {data.answerable === false
-                    ? "No database sources were used — this question cannot be answered from the e-commerce schema."
-                    : "No verified database sources were executed for this response."}
+                    ? "No database or PDF sources were used for this response."
+                    : "No verified database or PDF sources were executed for this response."}
                 </span>
               </div>
             )}

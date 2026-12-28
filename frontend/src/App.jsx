@@ -6,6 +6,7 @@ import {
   Check,
   ChevronUp,
   Compass,
+  FileText,
   Headphones,
   History,
   Megaphone,
@@ -28,14 +29,18 @@ import {
   deleteThread,
   fetchHealth,
   fetchKnowledgeGraph,
+  fetchPdfDocuments,
   fetchPersonas,
   fetchThreadMessages,
   fetchThreads,
   getApiBaseUrl,
+  resetPersonaSkills,
   sendChatQuestionStream,
+  updatePersonaSkills,
 } from "./api.js";
 import ChatMessage from "./components/ChatMessage.jsx";
 import CitationsView from "./components/CitationsView.jsx";
+import DocumentsView from "./components/DocumentsView.jsx";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import ExecutionTimeline from "./components/ExecutionTimeline.jsx";
 import KnowledgeGraphView from "./components/KnowledgeGraphView.jsx";
@@ -101,6 +106,7 @@ function parseRoute(pathname) {
     parts = [];
   }
   const head = (parts[0] || "").toLowerCase();
+  if (head === "documents") return { tab: "documents", personaId: null, skillName: null };
   if (head === "citations") return { tab: "citations", personaId: null, skillName: null };
   if (head === "graph") return { tab: "graph", personaId: null, skillName: null };
   if (head === "personas") {
@@ -114,6 +120,7 @@ function parseRoute(pathname) {
 }
 
 function buildRoutePath(tab, personaId = null, skillName = null) {
+  if (tab === "documents") return "/documents";
   if (tab === "citations") return "/citations";
   if (tab === "graph") return "/graph";
   if (tab === "roles") {
@@ -179,6 +186,8 @@ export default function App() {
   const [livePersonaName, setLivePersonaName] = useState("");
 
   const [personas, setPersonas] = useState([]);
+  const [availableSkills, setAvailableSkills] = useState([]);
+  const [documentsCount, setDocumentsCount] = useState(0);
   const [selectedPersonaId, setSelectedPersonaId] = useState("");
   const [personaMenuOpen, setPersonaMenuOpen] = useState(false);
 
@@ -254,10 +263,19 @@ export default function App() {
         setHealthError(err.message);
       });
 
+    fetchPdfDocuments()
+      .then((res) => {
+        setDocumentsCount(Array.isArray(res?.documents) ? res.documents.length : 0);
+      })
+      .catch(() => {
+        // Non-fatal: count updates when Documents tab loads.
+      });
+
     fetchPersonas()
       .then((res) => {
         const list = Array.isArray(res?.personas) ? res.personas : [];
         setPersonas(list);
+        setAvailableSkills(Array.isArray(res?.available_skills) ? res.available_skills : []);
         if (list.length > 0) {
           const defId =
             res.default_persona_id ||
@@ -641,6 +659,10 @@ export default function App() {
       title: "Personas",
       subtitle: "Browse domain personas, drill into skills, and inspect unlocked tools.",
     },
+    documents: {
+      title: "Documents",
+      subtitle: "Upload and manage PDF files indexed in ChromaDB for hybrid BM25 + vector search.",
+    },
   };
   const currentViewMeta = VIEW_META[activeTab] || VIEW_META.chat;
 
@@ -699,6 +721,15 @@ export default function App() {
             <Compass size={15} />
             <span className="nav-tab-label">Personas</span>
             {personas.length > 0 && <span className="tab-badge">{personas.length}</span>}
+          </button>
+          <button
+            type="button"
+            className={`nav-tab ${activeTab === "documents" ? "nav-tab-active" : ""}`}
+            onClick={() => navigateTo("documents")}
+          >
+            <FileText size={15} />
+            <span className="nav-tab-label">Documents</span>
+            {documentsCount > 0 && <span className="tab-badge">{documentsCount}</span>}
           </button>
         </nav>
 
@@ -975,9 +1006,22 @@ export default function App() {
           />
           )}
 
+        {activeTab === "documents" && (
+          <DocumentsView
+            onDocumentsCountChange={setDocumentsCount}
+            onAskAboutDocument={(doc) => {
+              const overall = personas.find((p) => p.id === "overall_bi");
+              if (overall) setSelectedPersonaId(overall.id);
+              setInput(`Summarize key facts from the uploaded PDF "${doc.filename}" with page citations.`);
+              navigateTo("chat");
+            }}
+          />
+        )}
+
         {activeTab === "roles" && (
           <RolesView
             personas={personas}
+            availableSkills={availableSkills}
             activePersonaId={activePersona?.id || selectedPersonaId}
             selectedPersonaId={routePersonaId}
             selectedSkillName={routeSkillName}
@@ -985,6 +1029,16 @@ export default function App() {
             onSelectSkill={(personaId, skillName) => navigateTo("roles", personaId, skillName)}
             onBackToPersonas={() => navigateTo("roles")}
             onBackToSkills={(personaId) => navigateTo("roles", personaId, null)}
+            onUpdatePersonaSkills={async (personaId, skillNames) => {
+              const updated = await updatePersonaSkills(personaId, skillNames);
+              setPersonas((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+              return updated;
+            }}
+            onResetPersonaSkills={async (personaId) => {
+              const updated = await resetPersonaSkills(personaId);
+              setPersonas((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+              return updated;
+            }}
             onUsePersona={(personaId) => {
               setSelectedPersonaId(personaId);
               navigateTo("chat");

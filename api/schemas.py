@@ -115,11 +115,17 @@ class PersonaOut(BaseModel):
     skills: list[PersonaSkillOut] = Field(default_factory=list)
     skill_count: int = 0
     is_default: bool = False
+    is_customized: bool = False
+
+
+class PersonaSkillsUpdateRequest(BaseModel):
+    skill_names: list[str] = Field(default_factory=list, max_length=20)
 
 
 class PersonasResponse(BaseModel):
     personas: list[PersonaOut]
     default_persona_id: str
+    available_skills: list[PersonaSkillOut] = Field(default_factory=list)
 
 
 class QueryResultsOut(BaseModel):
@@ -140,6 +146,7 @@ class ChatResponse(BaseModel):
     relevant_relationships: list[RetrievedRelationshipOut] = Field(default_factory=list)
     query_results: QueryResultsOut = Field(default_factory=QueryResultsOut)
     citations: list[dict[str, Any]] = Field(default_factory=list)
+    pdf_citations: list[dict[str, Any]] = Field(default_factory=list)
     persona: str = "overall_bi"
     persona_name: str = "Overall Business Intelligence"
     persona_domains: list[str] = Field(default_factory=list)
@@ -182,6 +189,43 @@ class ThreadMessageOut(BaseModel):
 class ThreadMessagesResponse(BaseModel):
     thread: ThreadOut
     messages: list[ThreadMessageOut]
+
+
+class PDFDocumentOut(BaseModel):
+    document_id: str
+    filename: str
+    page_count: int = 0
+    chunk_count: int = 0
+    extraction_methods: list[str] = Field(default_factory=list)
+    size_bytes: int = 0
+    uploaded_at: str | None = None
+
+
+class PDFListResponse(BaseModel):
+    documents: list[PDFDocumentOut] = Field(default_factory=list)
+    ephemeral_storage_warning: bool = False
+
+
+class PDFUploadItemResult(BaseModel):
+    status: Literal["indexed", "duplicate", "error"]
+    document_id: str | None = None
+    filename: str
+    page_count: int = 0
+    chunk_count: int = 0
+    extraction_methods: list[str] = Field(default_factory=list)
+    size_bytes: int = 0
+    message: str = ""
+    error: str | None = None
+
+
+class PDFUploadResponse(BaseModel):
+    results: list[PDFUploadItemResult] = Field(default_factory=list)
+
+
+class PDFDeleteResponse(BaseModel):
+    deleted: bool
+    document_id: str
+    deleted_chunks: int = 0
 
 
 class DeleteThreadResponse(BaseModel):

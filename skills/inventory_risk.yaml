@@ -9,6 +9,5 @@ instructions: |
   Highlight low-stock items first with clear restock priority.
 
 tools:
-  - retrieve_schema_context
-  - run_validated_sql_query
+  - check_inventory_risk
   - build_sql_citations

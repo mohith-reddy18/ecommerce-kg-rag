@@ -8,6 +8,6 @@ instructions: |
   Write friendly, shopper-focused answers without internal SQL jargon.
 
 tools:
+  - browse_active_catalog
   - search_similar_tables
   - search_similar_columns
-  - run_validated_sql_query

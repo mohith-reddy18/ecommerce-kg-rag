@@ -9,6 +9,5 @@ instructions: |
   Summarize status, carrier, tracking number, and delivery timing clearly.
 
 tools:
-  - retrieve_schema_context
-  - run_validated_sql_query
+  - track_order_fulfillment
   - build_sql_citations

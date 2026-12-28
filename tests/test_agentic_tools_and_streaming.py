@@ -188,7 +188,8 @@ class AgenticToolsAndStreamingTests(unittest.TestCase):
 
     def test_all_15_skills_declare_valid_tools_and_unknown_tool_rejected(self) -> None:
         overall = self.registry.get_persona("overall_bi")
-        self.assertEqual(len(overall.skills), 15)
+        self.assertEqual(len(overall.skills), 16)
+        self.assertIn("document_research", overall.skills)
         for sk_id in overall.skills:
             sk = self.registry.get_skill(sk_id)
             self.assertIsNotNone(sk)
@@ -307,18 +308,18 @@ class AgenticToolsAndStreamingTests(unittest.TestCase):
                 error=None,
             )
         )
-        # Round 1: valid SQL + duplicate identical call (skipped) + unauthorized tool (blocked)
+        # Round 1: valid analyze_revenue call + duplicate identical call (skipped) + unauthorized tool (blocked)
         agent_llm = _ScriptedAgentToolLLM(
             calls_per_round=[
                 [
                     {
-                        "name": "run_validated_sql_query",
-                        "args": {"sql": "SELECT name FROM products LIMIT 3", "explanation": "Fetch products"},
+                        "name": "analyze_revenue",
+                        "args": {"group_by": "category", "payment_status": "completed"},
                         "id": "a1",
                     },
                     {
-                        "name": "run_validated_sql_query",
-                        "args": {"sql": "SELECT name FROM products LIMIT 3", "explanation": "Fetch products"},
+                        "name": "analyze_revenue",
+                        "args": {"group_by": "category", "payment_status": "completed"},
                         "id": "a1_dup",
                     },
                     {
@@ -390,8 +391,10 @@ class AgenticToolsAndStreamingTests(unittest.TestCase):
         self.assertEqual(streamed_text, "Found ApexBook 14.")
         self.assertEqual(final_payload["answer"], "Found ApexBook 14.")
         self.assertEqual(final_payload["loaded_skills"], ["revenue_analytics", "inventory_risk"])
-        self.assertIn("run_validated_sql_query", agent_llm.bound_tool_names)
+        self.assertIn("analyze_revenue", agent_llm.bound_tool_names)
+        self.assertIn("check_inventory_risk", agent_llm.bound_tool_names)
         self.assertIn("build_sql_citations", agent_llm.bound_tool_names)
+        self.assertNotIn("run_validated_sql_query", agent_llm.bound_tool_names)
         self.assertNotIn("search_similar_columns", agent_llm.bound_tool_names)
 
         # Duplicate & unauthorized calls were safely handled
@@ -482,13 +485,15 @@ class AgenticToolsAndStreamingTests(unittest.TestCase):
                 error=None,
             )
         )
+        # Sales persona with analyze_revenue called against a principal restricted to products only
+        # triggers a genuine SQLValidator RBAC validation_error and passes feedback to fallback.
         agent_llm = _ScriptedAgentToolLLM(
             calls_per_round=[
                 [
                     {
-                        "name": "run_validated_sql_query",
-                        "args": {"sql": "DELETE FROM products", "explanation": "Unsafe"},
-                        "id": "bad_sql",
+                        "name": "analyze_revenue",
+                        "args": {"group_by": "category", "payment_status": "completed"},
+                        "id": "restricted_sql",
                     }
                 ]
             ]
@@ -497,6 +502,8 @@ class AgenticToolsAndStreamingTests(unittest.TestCase):
         def _fake_sql_gen(**kw):
             seen_feedback.append(kw.get("validation_feedback"))
             return SQLGenerationResult(True, "SELECT name FROM products LIMIT 1", "Safe fallback")
+
+        from unittest.mock import patch
 
         svc = EcommerceRAGService(
             settings=self._settings(),
@@ -519,7 +526,8 @@ class AgenticToolsAndStreamingTests(unittest.TestCase):
             cookie_settings=CookieSettings("rag_sid", "unit-secret-key-12345", False, "lax", 3600),
         )
         client = TestClient(app)
-        resp = client.post("/api/chat/stream", json={"question": "List products", "persona": "overall_bi"})
+        with patch.dict("os.environ", {"RBAC_ALLOWED_TABLES": "products"}, clear=False):
+            resp = client.post("/api/chat/stream", json={"question": "List products", "persona": "overall_bi"})
         self.assertEqual(resp.status_code, 200)
         events = _parse_sse_events(resp.text)
         types = [e["event_type"] for e in events]
@@ -527,6 +535,123 @@ class AgenticToolsAndStreamingTests(unittest.TestCase):
         final_payload = events[-1]["data"]["response"]
         self.assertEqual(final_payload["agent_tool_calls"][0]["status"], "validation_error")
         self.assertTrue(seen_feedback and seen_feedback[0] is not None)
+
+    def test_no_matching_tool_routes_to_unanswerable_without_sql_fallback(self) -> None:
+        ret = _make_sample_retrieval()
+        sql_gen_calls = {"count": 0}
+
+        class _NoMatchingToolAgent:
+            def bind_tools(self, tools):
+                del tools
+                return self
+
+            def invoke(self, messages):
+                del messages
+                return AIMessage(
+                    content="NO_MATCHING_TOOL: Revenue analysis tool is not unlocked for the loaded skill.",
+                    tool_calls=[],
+                )
+
+        def _fake_sql_gen(**kw):
+            sql_gen_calls["count"] += 1
+            return SQLGenerationResult(True, "SELECT name FROM products LIMIT 1", "should not run")
+
+        svc = EcommerceRAGService(
+            settings=self._settings(),
+            retriever=SimpleNamespace(retrieve=lambda question, **kw: ret),
+            sql_generator=SimpleNamespace(generate_sql=_fake_sql_gen),
+            answer_generator=_StreamingAnswerStub(["OK"]),
+            sql_validator=self.validator,
+            sql_executor=SimpleNamespace(execute=lambda v: None),
+            conversation_store=InMemoryConversationStore(),
+            checkpointer=InMemorySaver(),
+            persona_registry=self.registry,
+            skill_selector=RoleSkillSelector(
+                registry=self.registry,
+                chat_model=_ScriptedSkillLLM(["payment_reconciliation"]),
+            ),
+            agent_chat_model=_NoMatchingToolAgent(),
+        )
+        app = create_app(
+            service=svc,
+            cookie_settings=CookieSettings("rag_sid", "unit-secret-key-12345", False, "lax", 3600),
+        )
+        resp = TestClient(app).post(
+            "/api/chat/stream",
+            json={"question": "What is our completed revenue by category?", "persona": "sales"},
+        )
+        self.assertEqual(resp.status_code, 200)
+        events = _parse_sse_events(resp.text)
+        final_payload = events[-1]["data"]["response"]
+        self.assertFalse(final_payload["answerable"])
+        self.assertEqual(sql_gen_calls["count"], 0)
+        self.assertIn("reconcile_payments", final_payload["answer"])
+        self.assertIn("Revenue analysis tool", final_payload["answer"])
+
+    def test_all_15_dedicated_skill_tools_unique_and_sql_valid(self) -> None:
+        expected_primary_tools = {
+            "revenue_analytics": ("analyze_revenue", {"group_by": "category", "payment_status": "completed"}),
+            "payment_reconciliation": ("reconcile_payments", {"payment_status": "all", "mismatches_only": False}),
+            "customer_insights": ("get_customer_insights", {"include_zero_activity": True, "limit": 25}),
+            "customer_lookup": ("lookup_customer_profile", {"search_term": "Priya Sharma"}),
+            "order_fulfillment": ("track_order_fulfillment", {"shipment_status": "all"}),
+            "review_triage": ("triage_verified_reviews", {"verified_only": True, "max_rating": 5, "limit": 25}),
+            "inventory_risk": ("check_inventory_risk", {"below_reorder_only": False, "limit": 25}),
+            "supplier_health": ("evaluate_supplier_health", {"country": "", "sort_by": "revenue"}),
+            "catalog_hierarchy": ("rollup_category_hierarchy", {"include_empty": True}),
+            "product_discovery": ("browse_active_catalog", {"category_name": "", "active_only": True, "limit": 25}),
+            "product_performance": ("analyze_product_performance", {"sort_by": "revenue", "limit": 20}),
+            "review_summary": ("summarize_product_reviews", {"product_name": "", "limit": 20}),
+            "active_offers": ("list_active_offers", {"active_only": True}),
+            "cart_conversion": ("analyze_cart_demand", {"cart_status": "all", "limit": 25}),
+            "promotion_audit": ("audit_promotions", {"active_only": False}),
+        }
+        overall = self.registry.get_persona("overall_bi")
+        self.assertEqual(set(overall.skills) - {"document_research"}, set(expected_primary_tools.keys()))
+
+        seen_primary: set[str] = set()
+        for sk_id, (tool_name, _) in expected_primary_tools.items():
+            sk = self.registry.get_skill(sk_id)
+            assert sk is not None
+            self.assertNotIn("run_validated_sql_query", sk.tools, f"{sk_id} must not share run_validated_sql_query")
+            self.assertIn(tool_name, sk.tools, f"{sk_id} must declare {tool_name}")
+            self.assertNotIn(tool_name, seen_primary)
+            seen_primary.add(tool_name)
+
+        executed_sqls: list[tuple[str, list]] = []
+        executor = SimpleNamespace(
+            execute=lambda validated: (
+                executed_sqls.append((validated.validated_sql, list(validated.parameters or []))),
+                MagicMock(
+                    success=True,
+                    sql=validated.validated_sql,
+                    columns=["ok"],
+                    rows=[{"ok": 1}],
+                    row_count=1,
+                    duration_ms=1.0,
+                    truncated=False,
+                    error=None,
+                ),
+            )[1]
+        )
+        ctx = ToolExecutionContext(
+            allowed_tables=frozenset(overall.allowed_tables),
+            blocked_columns=frozenset({"customers.email", "customers.phone", "suppliers.contact_email"}),
+            role_name=overall.name,
+            retrieved_result=_make_sample_retrieval(),
+        )
+        _, tool_map = build_skill_business_tools(
+            unlocked_tool_names=[t for t, _ in expected_primary_tools.values()],
+            context=ctx,
+            retriever=SimpleNamespace(retrieve=lambda question, **kw: _make_sample_retrieval()),
+            sql_validator=self.validator,
+            sql_executor=executor,
+        )
+        for sk_id, (tool_name, args) in expected_primary_tools.items():
+            raw = tool_map[tool_name].invoke(args)
+            parsed = json.loads(raw)
+            self.assertEqual(parsed.get("status"), "ok", f"{sk_id}/{tool_name} failed validation: {parsed}")
+        self.assertEqual(len(executed_sqls), 15)
 
     def test_cancelled_stream_stops_workflow_and_skips_persistence(self) -> None:
         calls = {"retrieve": 0, "sql_gen": 0}
@@ -657,8 +782,8 @@ class AgenticToolsAndStreamingTests(unittest.TestCase):
                         content="",
                         tool_calls=[
                             {
-                                "name": "run_validated_sql_query",
-                                "args": {"sql": "SELECT COUNT(*) AS cnt FROM products", "explanation": "Total products"},
+                                "name": "analyze_revenue",
+                                "args": {"group_by": "category", "payment_status": "completed"},
                                 "id": "q1",
                             }
                         ],
@@ -668,8 +793,8 @@ class AgenticToolsAndStreamingTests(unittest.TestCase):
                         content="",
                         tool_calls=[
                             {
-                                "name": "run_validated_sql_query",
-                                "args": {"sql": "SELECT name FROM categories LIMIT 2", "explanation": "Top categories"},
+                                "name": "check_inventory_risk",
+                                "args": {"below_reorder_only": False, "limit": 10},
                                 "id": "q2",
                             }
                         ],

@@ -8,5 +8,5 @@ instructions: |
   Write friendly shopper guidance without referencing internal tables.
 
 tools:
+  - list_active_offers
   - search_similar_tables
-  - run_validated_sql_query

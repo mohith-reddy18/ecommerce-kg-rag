@@ -93,6 +93,11 @@ class ConversationRepository(Protocol):
         client_request_id: str | None = None,
     ) -> tuple[MessageRecord, MessageRecord]: ...
     def delete_thread(self, session_id: str, thread_id: str) -> bool: ...
+    def get_session_persona_skills(self, session_id: str) -> dict[str, list[str]]: ...
+    def set_session_persona_skills(
+        self, session_id: str, persona_id: str, skill_ids: list[str]
+    ) -> list[str]: ...
+    def reset_session_persona_skills(self, session_id: str, persona_id: str) -> None: ...
 
 
 def _iso(val: Any) -> str:
@@ -622,6 +627,89 @@ class PostgresConversationStore:
             raise ThreadNotFoundError("Conversation thread not found for this session.")
         return True
 
+    def get_session_persona_skills(self, session_id: str) -> dict[str, list[str]]:
+        normalized = _normalize_uuid(session_id)
+        if normalized is None:
+            return {}
+        self.ensure_schema()
+        with self._pg_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    sql.SQL("SET LOCAL search_path TO {};").format(sql.Identifier(self._schema))
+                )
+                cur.execute(
+                    """
+                    SELECT persona_id, skill_ids_json
+                    FROM app_session_persona_skills
+                    WHERE session_id = %s::uuid
+                    """,
+                    (normalized,),
+                )
+                rows = cur.fetchall()
+            conn.commit()
+        result: dict[str, list[str]] = {}
+        for row in rows:
+            pid = str(row["persona_id"] if isinstance(row, dict) else row[0])
+            raw_skills = row["skill_ids_json"] if isinstance(row, dict) else row[1]
+            if isinstance(raw_skills, str):
+                raw_skills = json.loads(raw_skills)
+            if isinstance(raw_skills, list):
+                result[pid] = [str(s) for s in raw_skills]
+        return result
+
+    def set_session_persona_skills(
+        self, session_id: str, persona_id: str, skill_ids: list[str]
+    ) -> list[str]:
+        normalized = _normalize_uuid(session_id)
+        if normalized is None:
+            raise ValueError("Invalid session_id.")
+        self.ensure_schema()
+        cleaned = list(dict.fromkeys(str(s).strip().lower() for s in skill_ids if str(s).strip()))
+        with self._pg_connection() as conn:
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        sql.SQL("SET LOCAL search_path TO {};").format(sql.Identifier(self._schema))
+                    )
+                    cur.execute(
+                        """
+                        INSERT INTO app_session_persona_skills (session_id, persona_id, skill_ids_json, updated_at)
+                        VALUES (%s::uuid, %s, %s, CURRENT_TIMESTAMP)
+                        ON CONFLICT (session_id, persona_id)
+                        DO UPDATE SET skill_ids_json = EXCLUDED.skill_ids_json,
+                                      updated_at = CURRENT_TIMESTAMP
+                        """,
+                        (normalized, persona_id.strip().lower(), Jsonb(cleaned)),
+                    )
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+        return cleaned
+
+    def reset_session_persona_skills(self, session_id: str, persona_id: str) -> None:
+        normalized = _normalize_uuid(session_id)
+        if normalized is None:
+            return
+        self.ensure_schema()
+        with self._pg_connection() as conn:
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        sql.SQL("SET LOCAL search_path TO {};").format(sql.Identifier(self._schema))
+                    )
+                    cur.execute(
+                        """
+                        DELETE FROM app_session_persona_skills
+                        WHERE session_id = %s::uuid AND persona_id = %s
+                        """,
+                        (normalized, persona_id.strip().lower()),
+                    )
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+
 
 class InMemoryConversationStore:
     """Thread-safe in-memory conversation store for isolated unit/mock FastAPI tests."""
@@ -637,6 +725,7 @@ class InMemoryConversationStore:
         self._sessions: dict[str, dict[str, datetime.datetime | None]] = {}
         self._threads: dict[str, ThreadRecord] = {}
         self._messages: dict[str, list[MessageRecord]] = {}
+        self._persona_skills: dict[str, dict[str, list[str]]] = {}
 
     def ensure_schema(self) -> None:
         return None
@@ -703,6 +792,7 @@ class InMemoryConversationStore:
                 for tid in dead_tids:
                     self._threads.pop(tid, None)
                     self._messages.pop(tid, None)
+                self._persona_skills.pop(sid, None)
                 removed += 1
         return removed
 
@@ -840,4 +930,24 @@ class InMemoryConversationStore:
             del self._threads[thread_id]
             self._messages.pop(thread_id, None)
             return True
+
+    def get_session_persona_skills(self, session_id: str) -> dict[str, list[str]]:
+        with self._lock:
+            overrides = self._persona_skills.get(session_id) or {}
+            return {k: list(v) for k, v in overrides.items()}
+
+    def set_session_persona_skills(
+        self, session_id: str, persona_id: str, skill_ids: list[str]
+    ) -> list[str]:
+        cleaned = list(dict.fromkeys(str(s).strip().lower() for s in skill_ids if str(s).strip()))
+        with self._lock:
+            bucket = self._persona_skills.setdefault(session_id, {})
+            bucket[persona_id.strip().lower()] = cleaned
+            return list(cleaned)
+
+    def reset_session_persona_skills(self, session_id: str, persona_id: str) -> None:
+        with self._lock:
+            bucket = self._persona_skills.get(session_id)
+            if bucket is not None:
+                bucket.pop(persona_id.strip().lower(), None)
 

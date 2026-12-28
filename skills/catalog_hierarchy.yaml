@@ -8,6 +8,5 @@ instructions: |
   Clearly indicate which subcategories roll into each parent.
 
 tools:
+  - rollup_category_hierarchy
   - search_similar_tables
-  - retrieve_schema_context
-  - run_validated_sql_query

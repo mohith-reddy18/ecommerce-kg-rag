@@ -46,11 +46,46 @@ def _is_stream_cancelled() -> bool:
     except Exception:
         return False
 
-MAX_TOOL_ROUNDS = 3
+MAX_TOOL_ROUNDS = 4
 MAX_TOTAL_TOOL_CALLS = 8
-DEFAULT_SKILL_TIMEOUT_SECONDS = 12.0
+DEFAULT_SKILL_TIMEOUT_SECONDS = 28.0
 DEFAULT_SKILL_TRANSIENT_RETRIES = 2
 _SAFE_SKILL_SLUG_RE = re.compile(r"^[a-z][a-z0-9_]{1,47}$")
+_VALID_SOURCES: frozenset[str] = frozenset({"postgresql", "neo4j", "pdf"})
+
+
+def _parse_required_sources(raw_text: str) -> list[str]:
+    """Parse LLM-declared required sources from DONE: {\"sources\": [...]} using a strict allowlist."""
+    if not raw_text:
+        return []
+    upper = raw_text.upper()
+    idx = upper.find("DONE:")
+    if idx == -1:
+        return []
+    tail = raw_text[idx + len("DONE:") :].strip()
+    start = tail.find("{")
+    end = tail.rfind("}")
+    if start == -1 or end == -1 or end <= start:
+        return []
+    try:
+        parsed = json.loads(tail[start : end + 1])
+    except (ValueError, TypeError):
+        return []
+    raw_sources = parsed.get("sources") if isinstance(parsed, dict) else None
+    if not isinstance(raw_sources, list):
+        return []
+    seen: list[str] = []
+    for item in raw_sources:
+        slug = str(item or "").strip().lower()
+        if slug in _VALID_SOURCES and slug not in seen:
+            seen.append(slug)
+    return seen
+
+
+def _is_quota_exhausted_error(exc: Exception) -> bool:
+    """Detect daily/hard quota exhaustion so we fail fast instead of burning retries."""
+    msg = str(exc or "").lower()
+    return any(marker in msg for marker in ("tokens per day", "requests per day", "(tpd)", "quota exceeded"))
 
 
 class EmptyArgsInput(BaseModel):
@@ -83,9 +118,13 @@ class SkillSelectionResult:
     loaded_instructions: str = ""
     unlocked_tools: list[str] = field(default_factory=list)
     skill_tool_owners: dict[str, str] = field(default_factory=dict)
+    required_sources: list[str] = field(default_factory=list)
+    missing_sources: list[str] = field(default_factory=list)
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     fallback_used: bool = False
     failure_reason: str | None = None
+    skill_required_missing: bool = False
+    missing_skill_reason: str | None = None
     duration_ms: float = 0.0
 
 
@@ -117,19 +156,23 @@ def _is_transient_provider_error(exc: Exception) -> bool:
 def build_role_skill_tools(
     registry: PersonaRegistry,
     persona_id: str,
+    *,
+    skill_override: list[str] | tuple[str, ...] | None = None,
 ) -> tuple[list[Any], dict[str, Any]]:
     """Build strictly role-scoped LangChain tools with strict Pydantic input schemas."""
 
     @tool(args_schema=EmptyArgsInput)
     def list_role_skills() -> str:
         """List the names and short descriptions of skills available to the active role."""
-        items = registry.get_role_skills_index(persona_id)
+        items = registry.get_role_skills_index(persona_id, skill_override=skill_override)
         return json.dumps(items, ensure_ascii=False)
 
     @tool(args_schema=SkillNameInput)
     def load_skill(skill_name: str) -> str:
         """Load full instructions for one specific skill assigned to the active role."""
-        skill = registry.load_role_skill(persona_id, skill_name)
+        skill = registry.load_role_skill(
+            persona_id, skill_name, skill_override=skill_override
+        )
         if skill is None:
             return json.dumps(
                 {
@@ -204,11 +247,27 @@ class RoleSkillSelector:
                 return llm_with_tools.invoke(messages)
             except Exception as exc:
                 last_exc = exc
-                if not _is_transient_provider_error(exc) or attempt >= self._transient_retries:
+                if (
+                    _is_quota_exhausted_error(exc)
+                    or not _is_transient_provider_error(exc)
+                    or attempt >= self._transient_retries
+                ):
                     raise
-                backoff = min(0.4 * (2 ** attempt), 2.5)
-                jitter = random.uniform(0.0, 0.25)
-                sleep_for = min(backoff + jitter, max(0.0, deadline - time.monotonic()))
+                suggested: float | None = None
+                if getattr(exc, "status_code", None) == 429 or "ratelimit" in type(exc).__name__.lower():
+                    try:
+                        from semantic_gen.groq_client import extract_rate_limit_wait_seconds
+
+                        suggested = extract_rate_limit_wait_seconds(exc)
+                    except Exception:
+                        suggested = None
+                backoff = min(0.6 * (2 ** attempt), 4.0)
+                jitter = random.uniform(0.0, 0.35)
+                desired = (suggested + 0.6) if suggested is not None else (backoff + jitter)
+                remaining_after = deadline - time.monotonic()
+                if desired > min(remaining_after - 1.0, 14.0):
+                    raise
+                sleep_for = max(0.3, desired)
                 if sleep_for <= 0:
                     raise
                 time.sleep(sleep_for)
@@ -224,19 +283,28 @@ class RoleSkillSelector:
         """Pass ONLY role name + short description up front; discover and load needed skills via tools."""
         t0 = time.monotonic()
         cleaned = (question or "").strip()
-        if not cleaned or not persona.skills:
+        if not cleaned:
             return SkillSelectionResult()
+        if not persona.skills:
+            return SkillSelectionResult(
+                skill_required_missing=True,
+                missing_skill_reason=f"Persona '{persona.name}' has no skills assigned.",
+            )
 
         registry = self._get_registry()
-        tools, tool_map = build_role_skill_tools(registry, persona.id)
+        tools, tool_map = build_role_skill_tools(
+            registry, persona.id, skill_override=persona.skills
+        )
         deadline = t0 + self._timeout_seconds
 
         # Initial prompt intentionally carries ONLY persona name + short description + domain count
         # (no skill names, skill descriptions, or skill bodies up front).
         is_cross_domain = len(persona.domains) > 1
         cross_domain_hint = (
-            "Because this is a cross-domain persona, carefully check ALL domains mentioned in the question "
-            "and call `load_skill` in parallel in the same turn for every relevant domain skill (not just the first one). "
+            "Because this is a cross-domain persona, carefully inspect EVERY distinct domain and knowledge source "
+            "requested in the user's question (structured business analytics, graph/schema relationships, and uploaded "
+            "documents/PDFs/policies/SLAs/manuals) and call `load_skill` in parallel in the same turn for ALL directly "
+            "matching skills — never stop after loading only the first domain when additional sources are also needed. "
             if is_cross_domain
             else ""
         )
@@ -244,12 +312,17 @@ class RoleSkillSelector:
             SystemMessage(
                 content=(
                     f"Active persona: {persona.name} — {persona.description}\n"
-                    "Decide whether specialized domain skill playbooks would help answer the user's question. "
-                    "If so, call `list_role_skills` first to inspect available skill names, domains, and short "
-                    f"descriptions, then call `load_skill(skill_name)` only for the skill(s) you actually need. "
+                    "You MUST strictly gate whether this persona has the right skill(s) to answer the user's question.\n"
+                    "1. Call `list_role_skills` first to inspect ONLY the skills currently assigned to this persona (including each skill's `description` AND `tools` list).\n"
+                    "2. Call `load_skill(skill_name)` ONLY for skill(s) whose `description` OR `tools` DIRECTLY cover the user's core request "
+                    "(note: `search_similar_tables`, `search_similar_columns`, and `retrieve_schema_context` query the Neo4j schema graph/vector index; "
+                    "`search_pdf_documents` searches uploaded PDFs). "
+                    "Do NOT load a loosely related or substitute skill when the directly matching skill is missing.\n"
                     f"{cross_domain_hint}"
-                    "Do not answer the question yourself; once needed skills are loaded (or if none are needed), "
-                    "reply briefly with 'Done.'"
+                    "3. If NONE of the assigned skills directly cover the user's core request, do NOT call `load_skill`; "
+                    "reply strictly with: NO_MATCHING_SKILL: <brief plain-English explanation of which capability is missing>.\n"
+                    "4. Do not answer the question yourself; once ALL matching skill(s) are loaded, reply strictly with:\n"
+                    '   DONE: {{"sources": [<subset of "postgresql", "neo4j", "pdf">]}}'
                 )
             ),
             HumanMessage(content=cleaned),
@@ -261,6 +334,9 @@ class RoleSkillSelector:
         skill_tool_owners: dict[str, str] = {}
         tool_calls_log: list[dict[str, Any]] = []
         total_executed = 0
+        no_matching_reason: str | None = None
+        required_sources: list[str] = []
+        nudge_sent = False
 
         _emit_stream(
             "skill.discovery_started",
@@ -306,6 +382,60 @@ class RoleSkillSelector:
 
                 calls = getattr(ai_msg, "tool_calls", None) or []
                 if not isinstance(calls, list) or not calls:
+                    raw_text = str(getattr(ai_msg, "content", "") or "").strip()
+                    if not loaded_order and "NO_MATCHING_SKILL" in raw_text.upper():
+                        marker_idx = raw_text.upper().find("NO_MATCHING_SKILL")
+                        detail = raw_text[marker_idx + len("NO_MATCHING_SKILL") :].lstrip(" :-—").strip()
+                        no_matching_reason = (
+                            detail[:240]
+                            if detail
+                            else "None of the skills currently assigned to this persona cover this question."
+                        )
+                        break
+
+                    declared = _parse_required_sources(raw_text)
+                    if declared:
+                        required_sources = declared
+                    # Verify every LLM-declared required source is actually covered by a loaded skill's tool.
+                    if required_sources and not nudge_sent and round_idx + 1 < self._max_rounds:
+                        from personas_core.tool_registry import classify_tool_source
+
+                        covered = {
+                            src
+                            for tn in unlocked_tools
+                            for src in [classify_tool_source(tn)]
+                            if src is not None
+                        }
+                        uncovered = [s for s in required_sources if s not in covered]
+                        if uncovered:
+                            # Check whether persona has unloaded skills capable of serving the uncovered source(s).
+                            candidate_skills: list[str] = []
+                            for sk_id in persona.skills:
+                                if sk_id in loaded_order:
+                                    continue
+                                sk_obj = registry.get_skill(sk_id)
+                                if sk_obj is None:
+                                    continue
+                                sk_srcs = {
+                                    src
+                                    for tn in sk_obj.tools
+                                    for src in [classify_tool_source(tn)]
+                                    if src is not None
+                                }
+                                if sk_srcs.intersection(uncovered):
+                                    candidate_skills.append(sk_id)
+                            if candidate_skills:
+                                nudge_sent = True
+                                messages.append(
+                                    HumanMessage(
+                                        content=(
+                                            f"You declared required source(s) {uncovered}, but none of your loaded "
+                                            f"skills unlock a tool for them. Call load_skill for the relevant skill(s) "
+                                            f"from {candidate_skills} now, or revise your DONE sources list if not needed."
+                                        )
+                                    )
+                                )
+                                continue
                     break
 
                 for tc in calls:
@@ -454,6 +584,23 @@ class RoleSkillSelector:
                     messages.append(ToolMessage(content=output_str, tool_call_id=t_id))
 
             duration_ms = round((time.monotonic() - t0) * 1000.0, 2)
+            skill_missing = bool(not loaded_order and no_matching_reason)
+            if skill_missing:
+                _emit_stream(
+                    "skill.loading_failed",
+                    stage="skill",
+                    status="failed",
+                    data={"persona": persona.name, "reason": no_matching_reason or "no_matching_skill"},
+                )
+            from personas_core.tool_registry import classify_tool_source
+
+            covered_final = {
+                src
+                for tn in unlocked_tools
+                for src in [classify_tool_source(tn)]
+                if src is not None
+            }
+            missing_final = [s for s in required_sources if s not in covered_final]
             _emit_log(
                 logging.INFO,
                 "skill_selection.completed",
@@ -461,6 +608,9 @@ class RoleSkillSelector:
                 loaded_count=len(loaded_order),
                 tool_call_count=len(tool_calls_log),
                 unlocked_tool_count=len(unlocked_tools),
+                required_sources=required_sources,
+                missing_sources=missing_final,
+                skill_required_missing=skill_missing,
                 duration_ms=duration_ms,
                 fallback=False,
             )
@@ -469,8 +619,12 @@ class RoleSkillSelector:
                 loaded_instructions="\n".join(loaded_blocks),
                 unlocked_tools=unlocked_tools,
                 skill_tool_owners=skill_tool_owners,
+                required_sources=required_sources,
+                missing_sources=missing_final,
                 tool_calls=tool_calls_log,
                 fallback_used=False,
+                skill_required_missing=skill_missing,
+                missing_skill_reason=no_matching_reason if skill_missing else None,
                 duration_ms=duration_ms,
             )
         except Exception as exc:

@@ -8,6 +8,5 @@ instructions: |
   Present top demanded items clearly.
 
 tools:
-  - retrieve_schema_context
-  - run_validated_sql_query
+  - analyze_cart_demand
   - build_sql_citations

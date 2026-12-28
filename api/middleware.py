@@ -14,6 +14,8 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from api.observability import normalize_request_id, reset_request_id, set_request_id
 
 DEFAULT_MAX_REQUEST_BODY_BYTES = 64 * 1024  # 64 KB
+DEFAULT_MAX_PDF_UPLOAD_REQUEST_BYTES = 50 * 1024 * 1024  # 50 MB multipart PDF upload
+_PDF_UPLOAD_PATHS = frozenset({"/api/pdfs/upload", "/api/pdfs/upload/stream"})
 _MUTATING_METHODS = {"POST", "PUT", "PATCH"}
 
 
@@ -112,6 +114,10 @@ class ProductionSecurityMiddleware:
             if max_body_bytes is not None
             else max(1, int(os.environ.get("MAX_REQUEST_BODY_BYTES", str(DEFAULT_MAX_REQUEST_BODY_BYTES))))
         )
+        self._max_pdf_body_bytes = max(
+            self._max_body_bytes,
+            int(os.environ.get("MAX_PDF_REQUEST_BYTES", str(DEFAULT_MAX_PDF_UPLOAD_REQUEST_BYTES))),
+        )
         self._chat_limit = (
             int(chat_limit_per_min)
             if chat_limit_per_min is not None
@@ -146,6 +152,11 @@ class ProductionSecurityMiddleware:
             method = str(scope.get("method") or "GET").upper()
             path = str(scope.get("path") or "/")
             cors_hdrs = self._cors_headers(headers_map)
+            active_max_bytes = (
+                self._max_pdf_body_bytes
+                if (method == "POST" and path in _PDF_UPLOAD_PATHS)
+                else self._max_body_bytes
+            )
 
             # 1. Fast-reject clearly invalid/oversized Content-Length before consuming rate-limit quota.
             if method in _MUTATING_METHODS:
@@ -171,7 +182,7 @@ class ProductionSecurityMiddleware:
                             extra_headers=cors_hdrs,
                         )
                         return
-                    if declared_len > self._max_body_bytes:
+                    if declared_len > active_max_bytes:
                         await _send_json_error(
                             send,
                             status_code=413,
@@ -222,7 +233,7 @@ class ProductionSecurityMiddleware:
                         continue
                     chunk = bytes(message.get("body") or b"")
                     total_bytes += len(chunk)
-                    if total_bytes > self._max_body_bytes:
+                    if total_bytes > active_max_bytes:
                         # Stop reading immediately without buffering oversized payloads in memory.
                         await _send_json_error(
                             send,

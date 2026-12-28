@@ -8,6 +8,5 @@ instructions: |
   Highlight top-value segments concisely.
 
 tools:
-  - retrieve_schema_context
-  - run_validated_sql_query
+  - get_customer_insights
   - build_sql_citations

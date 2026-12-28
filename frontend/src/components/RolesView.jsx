@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Box,
@@ -15,14 +16,18 @@ import {
   Megaphone,
   MessageSquare,
   Package,
+  Plus,
+  RotateCcw,
   Shield,
   ShoppingBag,
   Sparkles,
   Table2,
+  Trash2,
   TrendingUp,
   User,
   Users,
   Wrench,
+  X,
 } from "lucide-react";
 
 const ROLE_ICONS = {
@@ -39,16 +44,52 @@ const ROLE_ICONS = {
 };
 
 const TOOL_DESCRIPTIONS = {
+  // Existing RAG / validation / citation tools
   retrieve_schema_context:
     "Runs hybrid Neo4j vector + foreign-key graph traversal to retrieve authorized schema tables and join paths.",
   search_similar_tables:
     "Searches the Neo4j Table vector index for the most relevant authorized database tables.",
   search_similar_columns:
     "Searches the Neo4j Column vector index for relevant authorized database columns.",
+  validate_sql_read_only:
+    "Dry-run validates a read-only PostgreSQL SELECT query against SQLGlot AST and RBAC rules without executing.",
   run_validated_sql_query:
     "Validates (SQLGlot AST + RBAC) and executes a single read-only PostgreSQL SELECT query.",
   build_sql_citations:
     "Generates grounded table and Neo4j foreign-key citations for the executed SQL query.",
+  search_pdf_documents:
+    "Searches uploaded PDF documents using hybrid ChromaDB vector + BM25 search and optional Cross-Encoder reranking, returning filenames and page numbers.",
+  // 15 dedicated skill-specific business tools
+  analyze_revenue:
+    "Computes line-level, order-level, and collected payment revenue grouped by category, payment status, or order status.",
+  reconcile_payments:
+    "Reconciles orders against payments via LEFT JOIN, keeping unpaid/pending orders visible and verifying paid amounts.",
+  get_customer_insights:
+    "Computes customer lifetime spend, order frequency, coupon discounts, cart units, and average review rating using separate CTEs.",
+  lookup_customer_profile:
+    "Looks up a customer's profile, default shipping/billing addresses (is_default = 1), and recent order history.",
+  track_order_fulfillment:
+    "Tracks order status, carrier, tracking number, shipment status, delivery dates, and shipping vs billing city.",
+  triage_verified_reviews:
+    "Lists verified-purchase reviews (is_verified_purchase = 1) sorted lowest rating first for support triage.",
+  check_inventory_risk:
+    "Calculates true available stock (on-hand minus reserved) vs reorder level with warehouse and supplier details.",
+  evaluate_supplier_health:
+    "Evaluates suppliers across country, rating, product count, units sold, revenue, and available stock without double-counting.",
+  rollup_category_hierarchy:
+    "Rolls up subcategories into top-level parent categories using the self-referencing parent_category_id hierarchy.",
+  browse_active_catalog:
+    "Browses active public catalog products (is_active = 1), categories, prices, and descriptions.",
+  analyze_product_performance:
+    "Ranks products by units sold, revenue, review count, and average rating using separate pre-aggregated CTEs.",
+  summarize_product_reviews:
+    "Summarizes public product ratings, review counts, and shopper feedback highlights without customer PII.",
+  list_active_offers:
+    "Lists active public coupon codes (is_active = 1), discount terms, minimum order requirements, and validity dates.",
+  analyze_cart_demand:
+    "Aggregates product-level open demand in shopping carts by cart status without exposing customer PII.",
+  audit_promotions:
+    "Audits coupon usage count, total discount applied, and discount share of order totals.",
 };
 
 function RoleIcon({ iconKey, size = 18 }) {
@@ -69,8 +110,11 @@ function accentKey(idOrDomain) {
 
 export default function RolesView({
   personas,
+  availableSkills = [],
   activePersonaId,
   onUsePersona,
+  onUpdatePersonaSkills,
+  onResetPersonaSkills,
   selectedPersonaId: controlledPersonaId,
   selectedSkillName: controlledSkillName,
   onSelectPersona,
@@ -81,6 +125,9 @@ export default function RolesView({
   const [localPersonaId, setLocalPersonaId] = useState(null);
   const [localSkillName, setLocalSkillName] = useState(null);
   const [showAccessDetails, setShowAccessDetails] = useState(false);
+  const [skillToAdd, setSkillToAdd] = useState("");
+  const [savingSkills, setSavingSkills] = useState(false);
+  const [skillActionError, setSkillActionError] = useState(null);
 
   const selectedPersonaId =
     controlledPersonaId !== undefined ? controlledPersonaId : localPersonaId;
@@ -146,15 +193,43 @@ export default function RolesView({
     }
   }
 
+  async function applySkillUpdate(personaId, nextSkillNames) {
+    if (typeof onUpdatePersonaSkills !== "function" || savingSkills) return;
+    setSavingSkills(true);
+    setSkillActionError(null);
+    try {
+      await onUpdatePersonaSkills(personaId, nextSkillNames);
+      setSkillToAdd("");
+    } catch (err) {
+      setSkillActionError(err?.message || "Failed to update skills.");
+    } finally {
+      setSavingSkills(false);
+    }
+  }
+
+  async function handleResetSkills(personaId) {
+    if (typeof onResetPersonaSkills !== "function" || savingSkills) return;
+    setSavingSkills(true);
+    setSkillActionError(null);
+    try {
+      await onResetPersonaSkills(personaId);
+      setSkillToAdd("");
+    } catch (err) {
+      setSkillActionError(err?.message || "Failed to reset skills.");
+    } finally {
+      setSavingSkills(false);
+    }
+  }
+
   // Level 3: Skill sub-tab showing playbook + unlocked tool cards
   if (selectedPersona && selectedSkill) {
     const tools = Array.isArray(selectedSkill.tools) ? selectedSkill.tools : [];
     const skAccent = accentKey(selectedSkill.domain);
     const instructionLines = selectedSkill.instructions
       ? selectedSkill.instructions
-          .split(/\r?\n/)
-          .map((line) => line.trim())
-          .filter(Boolean)
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
       : [];
 
     return (
@@ -400,22 +475,110 @@ export default function RolesView({
         </div>
 
         <section className="pc-grid-section">
-          <div className="pc-section-head">
-            <h3>Skills</h3>
-            <span className="pc-count-badge">{personaSkills.length}</span>
+          {personaSkills.length === 0 && (
+            <div className="pc-warning-banner" role="alert">
+              <AlertTriangle size={16} />
+              <span>
+                <strong>No skills assigned.</strong> This persona cannot answer skill-based questions until you add the required skill below.
+              </span>
+            </div>
+          )}
+
+          <div className="pc-section-head pc-skills-toolbar">
+            <div className="pc-skills-heading-group">
+              <h3>Skills</h3>
+              <span className="pc-count-badge">{personaSkills.length}</span>
+              {selectedPersona.is_customized && (
+                <span className="pc-mini-tag pc-tag-amber">Session override</span>
+              )}
+            </div>
+
+            {typeof onUpdatePersonaSkills === "function" && (() => {
+              const assignedSet = new Set(personaSkills.map((sk) => sk.name));
+              const unassigned = availableSkills.filter((sk) => !assignedSet.has(sk.name));
+              const currentNames = personaSkills.map((sk) => sk.name);
+              return (
+                <div className="pc-skill-controls">
+                  {unassigned.length > 0 && (
+                    <div className="pc-add-skill-group">
+                      <select
+                        className="pc-skill-select"
+                        aria-label="Choose a skill to add"
+                        value={skillToAdd}
+                        onChange={(e) => setSkillToAdd(e.target.value)}
+                        disabled={savingSkills}
+                      >
+                        <option value="">Add a skill...</option>
+                        {unassigned.map((sk) => (
+                          <option key={sk.name} value={sk.name}>
+                            {sk.name} ({sk.domain})
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="pc-ctrl-btn pc-ctrl-add"
+                        disabled={!skillToAdd || savingSkills}
+                        onClick={() =>
+                          applySkillUpdate(selectedPersona.id, [...currentNames, skillToAdd])
+                        }
+                      >
+                        <Plus size={13} />
+                        Add
+                      </button>
+                    </div>
+                  )}
+
+                  {personaSkills.length > 0 && (
+                    <button
+                      type="button"
+                      className="pc-ctrl-btn pc-ctrl-danger"
+                      disabled={savingSkills}
+                      onClick={() => applySkillUpdate(selectedPersona.id, [])}
+                      title="Remove all skills from this persona for this session"
+                    >
+                      <Trash2 size={13} />
+                      Remove All
+                    </button>
+                  )}
+
+                  {selectedPersona.is_customized && typeof onResetPersonaSkills === "function" && (
+                    <button
+                      type="button"
+                      className="pc-ctrl-btn"
+                      disabled={savingSkills}
+                      onClick={() => handleResetSkills(selectedPersona.id)}
+                      title="Restore default YAML skills for this session"
+                    >
+                      <RotateCcw size={13} />
+                      Reset Defaults
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
           </div>
+
+          {skillActionError && (
+            <div className="pc-error-banner" role="alert">
+              <span>{skillActionError}</span>
+            </div>
+          )}
+
           {personaSkills.length > 0 ? (
             <div className="pc-bar-list" role="list" aria-label="Persona skills">
               {personaSkills.map((sk) => {
                 const toolCount = Array.isArray(sk.tools) ? sk.tools.length : 0;
                 const skAccent = accentKey(sk.domain);
+                const remainingNames = personaSkills
+                  .filter((item) => item.name !== sk.name)
+                  .map((item) => item.name);
                 return (
-                  <button
+                  <div
                     key={sk.name}
-                    type="button"
-                    className={`pc-bar pc-bar-${skAccent} pc-bar-btn`}
-                    onClick={() => openSkill(sk.name)}
+                    className={`pc-bar pc-bar-${skAccent}`}
                     role="listitem"
+                    onClick={() => openSkill(sk.name)}
                   >
                     <div className={`pc-icon-tile pc-accent-${skAccent}`}>
                       <Sparkles size={17} />
@@ -436,26 +599,78 @@ export default function RolesView({
                       </span>
                     </div>
                     <div className="pc-bar-actions">
+                      {typeof onUpdatePersonaSkills === "function" && (
+                        <button
+                          type="button"
+                          className="pc-remove-skill-btn"
+                          disabled={savingSkills}
+                          aria-label={`Remove skill ${sk.name}`}
+                          title={`Remove ${sk.name} from ${selectedPersona.name} (session only)`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            applySkillUpdate(selectedPersona.id, remainingNames);
+                          }}
+                        >
+                          <X size={13} />
+                          Remove
+                        </button>
+                      )}
                       <span className="pc-foot-action">
                         View tools
                         <ArrowRight size={13} />
                       </span>
                     </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>
           ) : (
-            <div className="pc-empty-inline">No skills assigned to this persona.</div>
+            <div className="pc-empty-inline">
+              No skills assigned to this persona in your current session.
+            </div>
           )}
         </section>
       </div>
     );
   }
 
-  // Level 1: Horizontal straight-line persona bars with tinted backgrounds
+  // Level 1: Horizontal straight-line persona bars with solid light colors
+  const customizedPersonas = personas.filter((p) => p.is_customized);
   return (
     <div className="roles-view">
+      {customizedPersonas.length > 0 && typeof onResetPersonaSkills === "function" && (
+        <div className="pc-skills-toolbar">
+          <div className="pc-skills-heading-group">
+            <span className="pc-mini-tag pc-tag-amber">
+              {customizedPersonas.length} customized in this session
+            </span>
+            <span className="muted-small">
+              Click Reset All to restore default YAML skills for every persona.
+            </span>
+          </div>
+          <button
+            type="button"
+            className="pc-ctrl-btn"
+            disabled={savingSkills}
+            onClick={async () => {
+              setSavingSkills(true);
+              setSkillActionError(null);
+              try {
+                for (const p of customizedPersonas) {
+                  await onResetPersonaSkills(p.id);
+                }
+              } catch (err) {
+                setSkillActionError(err?.message || "Failed to reset personas.");
+              } finally {
+                setSavingSkills(false);
+              }
+            }}
+          >
+            <RotateCcw size={13} />
+            Reset All Defaults
+          </button>
+        </div>
+      )}
       <div className="pc-bar-list" role="list" aria-label="Domain personas">
         {personas.map((role) => {
           const isActive = role.id === activePersonaId;
@@ -480,6 +695,12 @@ export default function RolesView({
                   <h3 className="pc-bar-title">{role.name}</h3>
                   {role.is_default && <span className="pc-mini-tag pc-tag-teal">Default</span>}
                   {isActive && <span className="pc-mini-tag pc-tag-blue">Selected</span>}
+                  {role.is_customized && (
+                    <span className="pc-mini-tag pc-tag-amber">Customized</span>
+                  )}
+                  {skills.length === 0 && (
+                    <span className="pc-mini-tag pc-tag-red">0 skills · Blocked</span>
+                  )}
                 </div>
                 <p className="pc-bar-desc">{role.description}</p>
               </div>

@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from urllib.parse import urlparse
 
 import psycopg
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from psycopg_pool import PoolTimeout
@@ -28,6 +28,13 @@ from api.schemas import (
     DeleteThreadResponse,
     GraphResponse,
     HealthResponse,
+    PDFDeleteResponse,
+    PDFDocumentOut,
+    PDFListResponse,
+    PDFUploadItemResult,
+    PDFUploadResponse,
+    PersonaOut,
+    PersonaSkillsUpdateRequest,
     PersonasResponse,
     RetrieveRequest,
     RetrieveResponse,
@@ -222,13 +229,75 @@ def create_app(
         response: Response,
         svc: EcommerceRAGService = Depends(get_service),
     ) -> PersonasResponse:
-        """Return ONLY personas authorized for the caller's session principal."""
+        """Return ONLY personas authorized for the caller's session principal (with session skill overrides)."""
         active_sid = resolve_optional_active_session(request, response, svc)
         principal = resolve_request_principal(
             session_id=active_sid or "anonymous",
             registry=svc._get_persona_registry(),
         )
-        return svc.list_personas(principal=principal)
+        return svc.list_personas(principal=principal, session_id=active_sid)
+
+    @fastapi_app.put("/api/personas/{persona_id}/skills", response_model=PersonaOut, tags=["Personas"])
+    def update_persona_skills_endpoint(
+        persona_id: str,
+        payload: PersonaSkillsUpdateRequest,
+        request: Request,
+        response: Response,
+        svc: EcommerceRAGService = Depends(get_service),
+    ) -> PersonaOut:
+        """Update session-scoped skills assigned to an authorized persona (never mutates shared YAML)."""
+        verify_csrf_origin(request)
+        try:
+            session_id = resolve_session(request, response, svc)
+            principal = resolve_request_principal(
+                session_id=session_id,
+                registry=svc._get_persona_registry(),
+            )
+            return svc.update_persona_skills(
+                persona_id=persona_id,
+                skill_names=payload.skill_names,
+                session_id=session_id,
+                principal=principal,
+            )
+        except PersonaAuthorizationError as exc:
+            raise HTTPException(status_code=403, detail=str(exc), headers=_cookie_headers(response)) from exc
+        except (PersonaNotFoundError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc), headers=_cookie_headers(response)) from exc
+        except (PostgresConfigError, PostgresConnectionError, psycopg.OperationalError, psycopg.InterfaceError, PoolTimeout) as exc:
+            raise HTTPException(
+                status_code=503,
+                detail=f"PostgreSQL service unavailable: {type(exc).__name__}",
+            ) from exc
+
+    @fastapi_app.delete("/api/personas/{persona_id}/skills", response_model=PersonaOut, tags=["Personas"])
+    def reset_persona_skills_endpoint(
+        persona_id: str,
+        request: Request,
+        response: Response,
+        svc: EcommerceRAGService = Depends(get_service),
+    ) -> PersonaOut:
+        """Reset a persona's skills back to its default YAML configuration for this session."""
+        verify_csrf_origin(request)
+        try:
+            session_id = resolve_session(request, response, svc)
+            principal = resolve_request_principal(
+                session_id=session_id,
+                registry=svc._get_persona_registry(),
+            )
+            return svc.reset_persona_skills(
+                persona_id=persona_id,
+                session_id=session_id,
+                principal=principal,
+            )
+        except PersonaAuthorizationError as exc:
+            raise HTTPException(status_code=403, detail=str(exc), headers=_cookie_headers(response)) from exc
+        except (PersonaNotFoundError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc), headers=_cookie_headers(response)) from exc
+        except (PostgresConfigError, PostgresConnectionError, psycopg.OperationalError, psycopg.InterfaceError, PoolTimeout) as exc:
+            raise HTTPException(
+                status_code=503,
+                detail=f"PostgreSQL service unavailable: {type(exc).__name__}",
+            ) from exc
 
     @fastapi_app.get("/api/graph", response_model=GraphResponse, tags=["Graph"])
     def graph_endpoint(
@@ -605,6 +674,226 @@ def create_app(
             media_type="text/event-stream",
             headers=sse_headers,
         )
+
+    # ------------------------------------------------------------------
+    # PDF RAG document management & real-time SSE ingestion endpoints
+    # ------------------------------------------------------------------
+
+    @fastapi_app.get("/api/pdfs", response_model=PDFListResponse, tags=["PDFs"])
+    def list_pdfs_endpoint(
+        svc: EcommerceRAGService = Depends(get_service),
+    ) -> PDFListResponse:
+        """List all PDF documents indexed in ChromaDB (separate from Neo4j vector indexes)."""
+        pdf_svc = svc._get_pdf_service()
+        docs = [PDFDocumentOut(**d) for d in pdf_svc.list_documents()]
+        return PDFListResponse(
+            documents=docs,
+            ephemeral_storage_warning=bool(getattr(pdf_svc.settings, "is_ephemeral_warning", False)),
+        )
+
+    @fastapi_app.post("/api/pdfs/upload", response_model=PDFUploadResponse, tags=["PDFs"])
+    async def upload_pdfs_endpoint(
+        request: Request,
+        response: Response,
+        files: list[UploadFile] = File(...),
+        svc: EcommerceRAGService = Depends(get_service),
+    ) -> PDFUploadResponse:
+        """Upload and index one or more PDF documents with SHA-256 deduplication."""
+        verify_csrf_origin(request)
+        resolve_session(request, response, svc)
+        pdf_svc = svc._get_pdf_service()
+        max_files = int(getattr(pdf_svc.settings, "max_files_per_upload", 10))
+        if not files:
+            raise HTTPException(status_code=400, detail="Please select at least one PDF file.")
+        if len(files) > max_files:
+            raise HTTPException(status_code=400, detail=f"Maximum {max_files} PDF files per upload.")
+
+        items: list[PDFUploadItemResult] = []
+        for upload in files:
+            filename = str(upload.filename or "document.pdf")
+            try:
+                content = await upload.read()
+                res = await asyncio.to_thread(
+                    pdf_svc.ingest_pdf,
+                    file_content=content,
+                    filename=filename,
+                )
+                items.append(
+                    PDFUploadItemResult(
+                        status=res["status"],
+                        document_id=res.get("document_id"),
+                        filename=res.get("filename", filename),
+                        page_count=int(res.get("page_count") or 0),
+                        chunk_count=int(res.get("chunk_count") or 0),
+                        extraction_methods=list(res.get("extraction_methods") or []),
+                        size_bytes=int(res.get("size_bytes") or len(content)),
+                        message=str(res.get("message") or ""),
+                    )
+                )
+            except (ValueError, RuntimeError) as exc:
+                items.append(
+                    PDFUploadItemResult(
+                        status="error",
+                        filename=filename,
+                        message=str(exc),
+                        error=type(exc).__name__,
+                    )
+                )
+            except Exception as exc:
+                log_event(logger, logging.ERROR, "pdf_upload.failed", error=type(exc).__name__)
+                items.append(
+                    PDFUploadItemResult(
+                        status="error",
+                        filename=filename,
+                        message="Failed to process and index PDF.",
+                        error=type(exc).__name__,
+                    )
+                )
+        return PDFUploadResponse(results=items)
+
+    @fastapi_app.post("/api/pdfs/upload/stream", tags=["PDFs"])
+    async def upload_pdfs_stream_endpoint(
+        request: Request,
+        files: list[UploadFile] = File(...),
+        svc: EcommerceRAGService = Depends(get_service),
+    ) -> StreamingResponse:
+        """Stream real SSE progress events while ingesting one or more uploaded PDFs."""
+        verify_csrf_origin(request)
+        temp_resp = Response()
+        resolve_session(request, temp_resp, svc)
+        pdf_svc = svc._get_pdf_service()
+        max_files = int(getattr(pdf_svc.settings, "max_files_per_upload", 10))
+        if not files:
+            raise HTTPException(status_code=400, detail="Please select at least one PDF file.")
+        if len(files) > max_files:
+            raise HTTPException(status_code=400, detail=f"Maximum {max_files} PDF files per upload.")
+
+        # Read file bytes on request coroutine before handing off to worker thread.
+        payloads: list[tuple[str, bytes]] = []
+        for upload in files:
+            payloads.append((str(upload.filename or "document.pdf"), await upload.read()))
+
+        loop = asyncio.get_running_loop()
+        event_queue: asyncio.Queue[ExecutionEvent | None] = asyncio.Queue(maxsize=256)
+        cancel_event = threading.Event()
+
+        def _enqueue(ev: ExecutionEvent | None) -> None:
+            try:
+                event_queue.put_nowait(ev)
+            except asyncio.QueueFull:
+                try:
+                    event_queue.get_nowait()
+                except asyncio.QueueEmpty:
+                    pass
+                try:
+                    event_queue.put_nowait(ev)
+                except asyncio.QueueFull:
+                    pass
+
+        emitter = EventStreamEmitter(
+            thread_id="pdf_upload",
+            sink=lambda ev: loop.call_soon_threadsafe(_enqueue, ev),
+            cancel_event=cancel_event,
+        )
+
+        def _progress(ev_type: str, ev_status: str, ev_data: dict[str, Any]) -> None:
+            emitter.emit(ev_type, stage="pdf", status=ev_status, data=ev_data, persist=False)
+
+        def _worker() -> None:
+            results: list[dict[str, Any]] = []
+            try:
+                for filename, content in payloads:
+                    if cancel_event.is_set():
+                        break
+                    try:
+                        res = pdf_svc.ingest_pdf(
+                            file_content=content,
+                            filename=filename,
+                            progress_callback=_progress,
+                        )
+                        results.append(res)
+                    except (ValueError, RuntimeError) as exc:
+                        results.append(
+                            {
+                                "status": "error",
+                                "filename": filename,
+                                "message": str(exc),
+                                "error": type(exc).__name__,
+                            }
+                        )
+                    except Exception as exc:
+                        log_event(logger, logging.ERROR, "pdf_upload_stream.failed", error=type(exc).__name__)
+                        results.append(
+                            {
+                                "status": "error",
+                                "filename": filename,
+                                "message": "Failed to process and index PDF.",
+                                "error": type(exc).__name__,
+                            }
+                        )
+                emitter.emit(
+                    "request.completed",
+                    stage="request",
+                    status="completed",
+                    data={"results": results},
+                    persist=False,
+                    sanitize=False,
+                )
+            finally:
+                emitter.close()
+                try:
+                    loop.call_soon_threadsafe(_enqueue, None)
+                except RuntimeError:
+                    pass
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+        async def _sse_gen():
+            try:
+                while True:
+                    if await request.is_disconnected():
+                        cancel_event.set()
+                        break
+                    try:
+                        ev = await asyncio.wait_for(event_queue.get(), timeout=1.0)
+                    except asyncio.TimeoutError:
+                        yield ": keep-alive\n\n"
+                        continue
+                    if ev is None:
+                        break
+                    yield format_sse_frame(ev)
+            finally:
+                cancel_event.set()
+
+        sse_headers = {
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        }
+        sse_headers.update(_cookie_headers(temp_resp))
+        return StreamingResponse(
+            _sse_gen(),
+            media_type="text/event-stream",
+            headers=sse_headers,
+        )
+
+    @fastapi_app.delete("/api/pdfs/{document_id}", response_model=PDFDeleteResponse, tags=["PDFs"])
+    def delete_pdf_endpoint(
+        document_id: str,
+        request: Request,
+        response: Response,
+        svc: EcommerceRAGService = Depends(get_service),
+    ) -> PDFDeleteResponse:
+        """Delete an indexed PDF's vectors from ChromaDB and remove its stored original file."""
+        verify_csrf_origin(request)
+        resolve_session(request, response, svc)
+        try:
+            res = svc._get_pdf_service().delete_document(document_id)
+            return PDFDeleteResponse(**res)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc), headers=_cookie_headers(response)) from exc
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc), headers=_cookie_headers(response)) from exc
 
     return fastapi_app
 

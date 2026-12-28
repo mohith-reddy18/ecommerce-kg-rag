@@ -41,6 +41,10 @@ const EVENT_LABELS = {
   "sql_validation.completed": "SQL validation check",
   "sql_execution.started": "Running read-only PostgreSQL query",
   "sql_execution.completed": "PostgreSQL query finished",
+  "pdf.retrieval_started": "Searching uploaded PDFs",
+  "pdf.reranking_started": "Reranking PDF matches",
+  "pdf.reranking_completed": "PDF reranking completed",
+  "pdf.retrieval_completed": "PDF search completed",
   "result_processing.started": "Building grounded citations",
   "result_processing.completed": "Citations prepared",
   "answer.started": "Drafting final answer",
@@ -100,6 +104,9 @@ function formatEventLabel(event) {
   }
   if (event.event_type === "sql_validation.completed") {
     return event.status === "failed" ? "SQL validation rejected query" : "SQL validated safely";
+  }
+  if (event.event_type === "pdf.retrieval_completed" && typeof data.hits === "number") {
+    return `PDF search returned ${data.hits} chunk${data.hits === 1 ? "" : "s"}${data.reranked ? " (reranked)" : ""}`;
   }
   return EVENT_LABELS[event.event_type] || event.event_type;
 }

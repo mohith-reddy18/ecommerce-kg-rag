@@ -1,13 +1,12 @@
 id: customer_lookup
 name: customer_lookup
 domain: customers
-description: Customer profile, default addresses, and recent order history for support cases.
+description: Customer profile lookup, customer account lists (active/inactive with email/status), default addresses, and recent orders.
 instructions: |
-  Filter accurately by customer name, email, or ID and distinguish shipping vs billing addresses.
-  Use integer 0/1 check for addresses.is_default.
+  Use lookup_customer_profile to look up a single customer (by name, email, or ID) OR leave search_term empty to list customer accounts filtered by account_status (e.g. 'active', 'inactive', 'all').
+  Distinguish shipping vs billing addresses and use integer 0/1 check for addresses.is_default.
   Respond politely and clearly with actionable order support details.
 
 tools:
+  - lookup_customer_profile
   - search_similar_tables
-  - retrieve_schema_context
-  - run_validated_sql_query

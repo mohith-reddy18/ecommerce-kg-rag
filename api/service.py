@@ -27,6 +27,7 @@ from api.schemas import (
     HealthComponentStatus,
     HealthResponse,
     PersonaOut,
+    PersonaSkillOut,
     PersonasResponse,
     QueryResultsOut,
     RetrieveRequest,
@@ -107,10 +108,12 @@ class EcommerceRAGService:
         persona_registry: PersonaRegistry | None = None,
         skill_selector: RoleSkillSelector | None = None,
         agent_chat_model: Any | None = None,
+        pdf_service: Any | None = None,
     ) -> None:
         self.settings = settings or load_settings()
         self._injected_sql_generator = sql_generator is not None
         self._agent_chat_model = agent_chat_model
+        self._pdf_service = pdf_service
         self._neo4j_conn = neo4j_conn
         self._owns_neo4j = neo4j_conn is None
 
@@ -209,11 +212,31 @@ class EcommerceRAGService:
                 get_skill_selector=self._get_skill_selector,
                 get_persona_registry=self._get_persona_registry,
                 get_agent_chat_model=self._get_agent_chat_model,
+                get_pdf_service=self._get_pdf_service,
                 retrieval_top_k=self.settings.retrieval_top_k,
                 retrieval_max_tables=self.settings.retrieval_max_tables,
                 checkpointer=cp,
             )
         return self._workflow
+
+    def _get_pdf_service(self) -> Any:
+        """Lazily initialize PDFRAGService matching Intelligent-RAG (shares embedder only when model matches)."""
+        with self._component_lock:
+            if self._pdf_service is None:
+                from pdf_rag.config import load_pdf_settings
+                from pdf_rag.pipeline import PDFRAGService
+
+                pdf_cfg = load_pdf_settings()
+                embedder = (
+                    SchemaEmbedder(
+                        model_name=self.settings.embedding_model,
+                        provider=self.settings.embedding_provider,
+                    )
+                    if pdf_cfg.embedding_model == self.settings.embedding_model
+                    else None
+                )
+                self._pdf_service = PDFRAGService(settings=pdf_cfg, embedder=embedder)
+            return self._pdf_service
 
     def _get_persona_registry(self) -> PersonaRegistry:
         with self._component_lock:
@@ -243,26 +266,115 @@ class EcommerceRAGService:
                 return None
         return None
 
-    def list_personas(self, principal: Principal | None = None) -> PersonasResponse:
+    def _build_persona_out(
+        self,
+        *,
+        active_principal: Principal,
+        persona_cfg: Any,
+        registry: PersonaRegistry,
+        skill_override: list[str] | None = None,
+    ) -> PersonaOut:
+        eff_tables, eff_blocked = compute_effective_permissions(active_principal, persona_cfg)
+        return PersonaOut(
+            **persona_cfg.to_public_dict(
+                is_default=(persona_cfg.id == active_principal.default_persona_id),
+                skill_items=registry.get_role_skills_index(
+                    persona_cfg.id,
+                    include_instructions=True,
+                    skill_override=skill_override,
+                ),
+                effective_allowed_tables=eff_tables,
+                effective_blocked_columns=eff_blocked,
+            ),
+            is_customized=(skill_override is not None),
+        )
+
+    def list_personas(
+        self,
+        principal: Principal | None = None,
+        *,
+        session_id: str | None = None,
+    ) -> PersonasResponse:
         registry = self._get_persona_registry()
         active_principal = principal or resolve_request_principal("anonymous", registry)
+        overrides: dict[str, list[str]] = {}
+        if session_id:
+            try:
+                overrides = self._get_conversation_store().get_session_persona_skills(session_id)
+            except Exception:
+                overrides = {}
         authorized_list = get_authorized_personas(active_principal, registry)
-        items: list[PersonaOut] = []
-        for p in authorized_list:
-            eff_tables, eff_blocked = compute_effective_permissions(active_principal, p)
-            items.append(
-                PersonaOut(
-                    **p.to_public_dict(
-                        is_default=(p.id == active_principal.default_persona_id),
-                        skill_items=registry.get_role_skills_index(p.id, include_instructions=True),
-                        effective_allowed_tables=eff_tables,
-                        effective_blocked_columns=eff_blocked,
-                    )
-                )
+        items = [
+            self._build_persona_out(
+                active_principal=active_principal,
+                persona_cfg=p,
+                registry=registry,
+                skill_override=overrides.get(p.id),
             )
+            for p in authorized_list
+        ]
+        available_skills = [
+            PersonaSkillOut(
+                name=sk.name,
+                domain=sk.domain,
+                description=sk.description,
+                instructions=sk.instructions,
+                tools=list(sk.tools),
+            )
+            for sk in registry.list_skills()
+        ]
         return PersonasResponse(
             personas=items,
             default_persona_id=active_principal.default_persona_id,
+            available_skills=available_skills,
+        )
+
+    def update_persona_skills(
+        self,
+        *,
+        persona_id: str,
+        skill_names: list[str],
+        session_id: str,
+        principal: Principal,
+    ) -> PersonaOut:
+        registry = self._get_persona_registry()
+        persona_cfg = authorize_persona(principal, persona_id, registry)
+        validated: list[str] = []
+        seen: set[str] = set()
+        for raw in skill_names:
+            slug = str(raw or "").strip().lower()
+            if not slug:
+                continue
+            if registry.get_skill(slug) is None:
+                raise ValueError(f"Unknown skill '{raw}'.")
+            if slug not in seen:
+                seen.add(slug)
+                validated.append(slug)
+        saved = self._get_conversation_store().set_session_persona_skills(
+            session_id, persona_cfg.id, validated
+        )
+        return self._build_persona_out(
+            active_principal=principal,
+            persona_cfg=persona_cfg,
+            registry=registry,
+            skill_override=saved,
+        )
+
+    def reset_persona_skills(
+        self,
+        *,
+        persona_id: str,
+        session_id: str,
+        principal: Principal,
+    ) -> PersonaOut:
+        registry = self._get_persona_registry()
+        persona_cfg = authorize_persona(principal, persona_id, registry)
+        self._get_conversation_store().reset_session_persona_skills(session_id, persona_cfg.id)
+        return self._build_persona_out(
+            active_principal=principal,
+            persona_cfg=persona_cfg,
+            registry=registry,
+            skill_override=None,
         )
 
     def _reset_owned_pg_readonly(self) -> None:
@@ -802,6 +914,13 @@ class EcommerceRAGService:
                 )
 
                 # 4. Run LangGraph StateGraph with thread_id checkpoint config.
+                skill_overrides: dict[str, list[str]] = {}
+                try:
+                    skill_overrides = store.get_session_persona_skills(active_session_id)
+                except Exception:
+                    skill_overrides = {}
+                persona_skill_override = skill_overrides.get(active_persona.id)
+
                 initial_state = build_initial_turn_state(
                     question=request.question,
                     thread_id=active_thread_id,
@@ -813,6 +932,7 @@ class EcommerceRAGService:
                     persona_domains=list(active_persona.domains),
                     authorized_allowed_tables=sorted(eff_tables),
                     authorized_blocked_columns=sorted(eff_blocked),
+                    active_persona_skills=persona_skill_override,
                 )
                 workflow = self._get_workflow()
                 try:
@@ -856,6 +976,7 @@ class EcommerceRAGService:
                         truncated=bool(q_res_dict.get("truncated") or False),
                     ),
                     citations=list(final_state.get("citations") or []),
+                    pdf_citations=list(final_state.get("pdf_citations") or []),
                     persona=str(final_state.get("persona") or active_persona.id),
                     persona_name=str(final_state.get("persona_name") or active_persona.name),
                     persona_domains=list(final_state.get("persona_domains") or active_persona.domains),

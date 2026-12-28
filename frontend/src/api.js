@@ -1,12 +1,35 @@
 const DEV_FALLBACK_API_BASE_URL = "http://127.0.0.1:8000";
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1"]);
+
+function alignDevLoopbackHost(rawUrl) {
+  if (!import.meta.env.DEV || typeof window === "undefined") {
+    return rawUrl;
+  }
+  try {
+    const parsed = new URL(rawUrl);
+    const pageHost = window.location.hostname;
+    if (
+      LOOPBACK_HOSTS.has(parsed.hostname) &&
+      LOOPBACK_HOSTS.has(pageHost) &&
+      parsed.hostname !== pageHost
+    ) {
+      // Chrome treats localhost and 127.0.0.1 as different sites and drops SameSite=Lax cookies.
+      parsed.hostname = pageHost;
+      return parsed.toString().replace(/\/+$/, "");
+    }
+  } catch {
+    return rawUrl;
+  }
+  return rawUrl;
+}
 
 export function getApiBaseUrl() {
   const configured = import.meta.env.VITE_API_BASE_URL;
   if (configured && configured.trim()) {
-    return configured.trim().replace(/\/+$/, "");
+    return alignDevLoopbackHost(configured.trim().replace(/\/+$/, ""));
   }
   if (import.meta.env.DEV) {
-    return DEV_FALLBACK_API_BASE_URL;
+    return alignDevLoopbackHost(DEV_FALLBACK_API_BASE_URL);
   }
   // In production, require VITE_API_BASE_URL or use same-origin relative /api routes.
   return "";
@@ -60,6 +83,31 @@ export async function fetchHealth() {
 
 export async function fetchPersonas() {
   return requestJson("/api/personas", { method: "GET" }, "Load personas");
+}
+
+export async function updatePersonaSkills(personaId, skillNames) {
+  if (!personaId) {
+    throw new Error("Missing persona ID.");
+  }
+  return requestJson(
+    `/api/personas/${encodeURIComponent(personaId)}/skills`,
+    {
+      method: "PUT",
+      body: JSON.stringify({ skill_names: Array.isArray(skillNames) ? skillNames : [] }),
+    },
+    "Update persona skills"
+  );
+}
+
+export async function resetPersonaSkills(personaId) {
+  if (!personaId) {
+    throw new Error("Missing persona ID.");
+  }
+  return requestJson(
+    `/api/personas/${encodeURIComponent(personaId)}/skills`,
+    { method: "DELETE" },
+    "Reset persona skills"
+  );
 }
 
 export async function fetchKnowledgeGraph() {
@@ -276,4 +324,141 @@ export async function sendChatQuestionStream(payload, { onEvent, signal } = {}) 
     throw new Error(streamError);
   }
   return finalResponse;
+}
+
+async function apiFetch(path, options = {}) {
+  const baseUrl = getApiBaseUrl();
+  try {
+    return await fetch(`${baseUrl}${path}`, {
+      ...options,
+      credentials: "include",
+    });
+  } catch {
+    throw new Error(
+      `Cannot reach backend${baseUrl ? ` at ${baseUrl}` : ""}. Make sure the FastAPI server is running.`
+    );
+  }
+}
+
+export async function fetchPdfDocuments() {
+  const response = await apiFetch("/api/pdfs");
+  if (!response.ok) {
+    let detail = `Failed to fetch PDF documents (HTTP ${response.status}).`;
+    try {
+      const parsed = await response.json();
+      detail = parsed?.detail || detail;
+    } catch {
+      // keep default
+    }
+    throw new Error(detail);
+  }
+  return response.json();
+}
+
+export async function deletePdfDocument(documentId) {
+  const response = await apiFetch(`/api/pdfs/${encodeURIComponent(documentId)}`, {
+    method: "DELETE",
+  });
+  if (!response.ok) {
+    let detail = `Failed to delete PDF (HTTP ${response.status}).`;
+    try {
+      const parsed = await response.json();
+      detail = parsed?.detail || detail;
+    } catch {
+      // keep default
+    }
+    throw new Error(detail);
+  }
+  return response.json();
+}
+
+export async function uploadPdfDocumentsStream(files, { onEvent } = {}) {
+  const formData = new FormData();
+  for (const file of files) {
+    formData.append("files", file);
+  }
+  const response = await apiFetch("/api/pdfs/upload/stream", {
+    method: "POST",
+    body: formData,
+  });
+  if (!response.ok) {
+    let detail = `PDF upload failed (HTTP ${response.status}).`;
+    try {
+      const parsed = await response.json();
+      detail = parsed?.detail || detail;
+    } catch {
+      // keep default
+    }
+    throw new Error(detail);
+  }
+  if (!response.body) {
+    throw new Error("Streaming is not supported by this browser response.");
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let buffer = "";
+  let finalResults = [];
+  let streamError = null;
+  const seenEventIds = new Set();
+
+  function processBlock(rawBlock) {
+    const dataLines = rawBlock
+      .split("\n")
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice(5).trimStart());
+    if (dataLines.length === 0) return;
+    let eventObj;
+    try {
+      eventObj = JSON.parse(dataLines.join("\n"));
+    } catch {
+      return;
+    }
+    if (eventObj.event_id && seenEventIds.has(eventObj.event_id)) {
+      return;
+    }
+    if (eventObj.event_id) {
+      seenEventIds.add(eventObj.event_id);
+    }
+    if (typeof onEvent === "function") {
+      onEvent(eventObj);
+    }
+    if (eventObj.event_type === "request.completed" && Array.isArray(eventObj.data?.results)) {
+      finalResults = eventObj.data.results;
+    } else if (eventObj.event_type === "request.failed") {
+      streamError = eventObj.data?.error || "PDF ingestion failed.";
+    }
+  }
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const endsWithCR = buffer.endsWith("\r");
+    if (endsWithCR) {
+      buffer = buffer.slice(0, -1).replace(/\r\n/g, "\n").replace(/\r/g, "\n") + "\r";
+    } else {
+      buffer = buffer.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+    }
+    let sepIndex = buffer.indexOf("\n\n");
+    while (sepIndex !== -1) {
+      const rawBlock = buffer.slice(0, sepIndex);
+      buffer = buffer.slice(sepIndex + 2);
+      sepIndex = buffer.indexOf("\n\n");
+      processBlock(rawBlock);
+    }
+  }
+  buffer = (buffer + decoder.decode()).replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  let sepIndex = buffer.indexOf("\n\n");
+  while (sepIndex !== -1) {
+    const rawBlock = buffer.slice(0, sepIndex);
+    buffer = buffer.slice(sepIndex + 2);
+    sepIndex = buffer.indexOf("\n\n");
+    processBlock(rawBlock);
+  }
+  if (buffer.trim()) processBlock(buffer);
+  if (streamError) {
+    throw new Error(streamError);
+  }
+  return finalResults;
 }

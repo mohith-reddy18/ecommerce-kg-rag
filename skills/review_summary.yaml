@@ -7,6 +7,5 @@ instructions: |
   Summarize average rating, review count, and key feedback themes in friendly language.
 
 tools:
+  - summarize_product_reviews
   - search_similar_columns
-  - retrieve_schema_context
-  - run_validated_sql_query

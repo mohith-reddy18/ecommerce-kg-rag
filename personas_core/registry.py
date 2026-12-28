@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -28,11 +28,31 @@ _SAFE_COL_REF_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}\.[a-z][a-z0-9_]{0,62}$")
 
 KNOWN_SKILL_TOOLS: frozenset[str] = frozenset(
     {
+        # Existing RAG / validation / citation tools
         "retrieve_schema_context",
         "search_similar_tables",
         "search_similar_columns",
+        "validate_sql_read_only",
         "run_validated_sql_query",
         "build_sql_citations",
+        # PDF RAG retrieval tool (ChromaDB + BM25 + optional Cross-Encoder reranking)
+        "search_pdf_documents",
+        # 15 dedicated skill-specific business tools (1-to-1 with skills/*.yaml)
+        "analyze_revenue",
+        "reconcile_payments",
+        "get_customer_insights",
+        "lookup_customer_profile",
+        "track_order_fulfillment",
+        "triage_verified_reviews",
+        "check_inventory_risk",
+        "evaluate_supplier_health",
+        "rollup_category_hierarchy",
+        "browse_active_catalog",
+        "analyze_product_performance",
+        "summarize_product_reviews",
+        "list_active_offers",
+        "analyze_cart_demand",
+        "audit_promotions",
     }
 )
 
@@ -409,32 +429,62 @@ class PersonaRegistry:
         canonical = self.resolve_persona_id(persona_id)
         return self._personas[canonical]
 
+    def list_skills(self) -> list[SkillConfig]:
+        """Return all valid configured skills sorted by domain and name."""
+        return sorted(self._skills.values(), key=lambda s: (s.domain.lower(), s.name.lower()))
+
     def get_skill(self, skill_id: str) -> SkillConfig | None:
         return self._skills.get(str(skill_id or "").strip().lower())
+
+    def get_persona_with_skills(
+        self,
+        persona_id: str | None = None,
+        skill_override: list[str] | tuple[str, ...] | None = None,
+    ) -> PersonaConfig:
+        """Return a PersonaConfig copy with optional validated per-session skill override."""
+        persona = self.get_persona(persona_id)
+        if skill_override is None:
+            return persona
+        cleaned = tuple(
+            dict.fromkeys(
+                sk_id
+                for raw in skill_override
+                for sk_id in [str(raw).strip().lower()]
+                if sk_id in self._skills
+            )
+        )
+        return replace(persona, skills=cleaned)
 
     def get_role_skills_index(
         self,
         persona_id: str,
         *,
         include_instructions: bool = False,
+        skill_override: list[str] | tuple[str, ...] | None = None,
     ) -> list[dict[str, str]]:
         """Return compact {name, domain, description} metadata (or full instructions for the Roles UI)."""
-        persona = self.get_persona(persona_id)
+        persona = self.get_persona_with_skills(persona_id, skill_override=skill_override)
         items: list[dict[str, str]] = []
         for sk_id in persona.skills:
             skill = self._skills.get(sk_id)
             if not skill:
                 continue
             entry: dict[str, Any] = skill.to_index_dict()
+            entry["tools"] = list(skill.tools)
             if include_instructions:
                 entry["instructions"] = skill.instructions
-                entry["tools"] = list(skill.tools)
             items.append(entry)
         return items
 
-    def load_role_skill(self, persona_id: str, skill_name: str) -> SkillConfig | None:
-        """Load full instructions for a skill ONLY if it is assigned to persona_id."""
-        persona = self.get_persona(persona_id)
+    def load_role_skill(
+        self,
+        persona_id: str,
+        skill_name: str,
+        *,
+        skill_override: list[str] | tuple[str, ...] | None = None,
+    ) -> SkillConfig | None:
+        """Load full instructions for a skill ONLY if it is assigned to persona_id (with optional override)."""
+        persona = self.get_persona_with_skills(persona_id, skill_override=skill_override)
         requested = str(skill_name or "").strip().lower()
         if not _SAFE_SLUG_RE.match(requested):
             return None

@@ -8,6 +8,5 @@ instructions: |
   Summarize coupon code, usage count, and total savings concisely.
 
 tools:
-  - retrieve_schema_context
-  - run_validated_sql_query
+  - audit_promotions
   - build_sql_citations

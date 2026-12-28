@@ -102,10 +102,11 @@ class DomainPersonaAndSkillTests(unittest.TestCase):
         self.assertIsNone(self.registry.load_role_skill("products", "supplier_health"))
         self.assertIsNotNone(self.registry.load_role_skill("products", "catalog_hierarchy"))
 
-        # Overall Business Intelligence spans all 5 domains and all 15 reusable skills
+        # Overall Business Intelligence spans all 5 domains + all 15 DB skills + document_research
         overall = self.registry.get_persona("overall_bi")
         self.assertEqual(set(overall.domains), {"sales", "customers", "inventory", "products", "marketing"})
-        self.assertEqual(len(overall.skills), 15)
+        self.assertEqual(len(overall.skills), 16)
+        self.assertIn("document_research", overall.skills)
 
         # Behavioral prompt profiles differ meaningfully per persona
         sales_profile = self.registry.get_persona("sales").to_prompt_profile(mode="answer")
@@ -349,6 +350,169 @@ class DomainPersonaAndSkillTests(unittest.TestCase):
         self.assertEqual(c_body["persona_domains"], ["products"])
         self.assertEqual(c_body["loaded_skills"], ["product_discovery"])
         self.assertTrue(any("Product Intelligence" in p for p in seen_profiles))
+
+    def test_session_skill_overrides_and_zero_skills_blocks_persona(self) -> None:
+        from api.app import create_app
+        from api.config import AppSettings
+        from api.service import EcommerceRAGService
+        from persistence.conversation_store import InMemoryConversationStore
+        from persistence.session_cookies import CookieSettings
+        from personas_core.skill_selector import SkillSelectionResult
+
+        sql_calls = {"count": 0}
+        sample_retrieval = RetrievalResult(
+            question="Show products",
+            tables=[
+                RetrievedTable(
+                    table_name="products",
+                    description="Products",
+                    primary_keys=["product_id"],
+                    score=0.9,
+                    selection_reason="hit",
+                    is_seed=True,
+                    columns=[RetrievedColumn("product_id", "INTEGER", "PK", True, False)],
+                )
+            ],
+            relationships=[],
+            semantic_hits=[],
+            prompt_context="Table products",
+        )
+
+        def _fake_sql(**kw):
+            sql_calls["count"] += 1
+            return SQLGenerationResult(True, "SELECT product_id FROM products LIMIT 1", "ok")
+
+        svc = EcommerceRAGService(
+            settings=AppSettings(
+                cors_origins=["http://localhost:5173"],
+                pg_schema="public",
+                schema_path=DEFAULT_SCHEMA_JSON_PATH,
+                neo4j_table_vector_index="t_idx",
+                neo4j_column_vector_index="c_idx",
+                embedding_model="stub",
+                sql_max_rows=50,
+                sql_timeout_seconds=5.0,
+                retrieval_top_k=8,
+                retrieval_max_tables=9,
+            ),
+            retriever=SimpleNamespace(retrieve=lambda question, **kw: sample_retrieval),
+            sql_generator=SimpleNamespace(generate_sql=_fake_sql),
+            answer_generator=SimpleNamespace(
+                generate_answer=lambda **kw: AnswerGenerationResult(answer="Found products."),
+                stream_answer=lambda on_token=None, **kw: AnswerGenerationResult(answer="Found products."),
+            ),
+            sql_validator=self.validator,
+            sql_executor=SimpleNamespace(
+                execute=lambda v: SimpleNamespace(
+                    success=True,
+                    sql=v.validated_sql,
+                    columns=["product_id"],
+                    rows=[{"product_id": 1}],
+                    row_count=1,
+                    duration_ms=1.0,
+                    truncated=False,
+                    error=None,
+                )
+            ),
+            conversation_store=InMemoryConversationStore(),
+            checkpointer=InMemorySaver(),
+            persona_registry=self.registry,
+            skill_selector=SimpleNamespace(
+                select_skills=lambda persona, question: SkillSelectionResult(
+                    loaded_skills=[persona.skills[0]] if persona.skills else [],
+                    loaded_instructions="Loaded",
+                )
+            ),
+        )
+        app = create_app(
+            service=svc,
+            cookie_settings=CookieSettings("rag_sid", "unit-test-secret-key-12345", False, "lax", 3600),
+        )
+        client_a = TestClient(app)
+        client_b = TestClient(app)
+
+        # Reject unknown skill name
+        bad = client_a.put("/api/personas/products/skills", json={"skill_names": ["does_not_exist"]})
+        self.assertEqual(bad.status_code, 400)
+
+        # Remove all skills for products in session A
+        cleared = client_a.put("/api/personas/products/skills", json={"skill_names": []})
+        self.assertEqual(cleared.status_code, 200)
+        self.assertEqual(cleared.json()["skills"], [])
+        self.assertTrue(cleared.json()["is_customized"])
+
+        # Session B is unaffected and keeps all default skills
+        b_personas = {p["id"]: p for p in client_b.get("/api/personas").json()["personas"]}
+        self.assertGreater(len(b_personas["products"]["skills"]), 0)
+        self.assertFalse(b_personas["products"]["is_customized"])
+
+        # In session A, chat with 'products' (0 skills) is strictly blocked WITHOUT running SQL.
+        blocked = client_a.post("/api/chat", json={"question": "List products", "persona": "products"})
+        self.assertEqual(blocked.status_code, 200)
+        b_body = blocked.json()
+        self.assertFalse(b_body["answerable"])
+        self.assertIsNone(b_body["generated_sql"])
+        self.assertEqual(b_body["loaded_skills"], [])
+        self.assertEqual(b_body["unlocked_tools"], [])
+        self.assertIn("no skills assigned", b_body["answer"].lower())
+        self.assertEqual(sql_calls["count"], 0)
+
+        # Adding a cross-domain skill re-enables skill loading WITHOUT expanding allowed_tables RBAC
+        restored = client_a.put(
+            "/api/personas/products/skills",
+            json={"skill_names": ["customer_lookup"]},
+        )
+        self.assertEqual(restored.status_code, 200)
+        self.assertEqual([s["name"] for s in restored.json()["skills"]], ["customer_lookup"])
+        self.assertNotIn("customers", restored.json()["allowed_tables"])
+
+        ok = client_a.post("/api/chat", json={"question": "List products", "persona": "products"})
+        self.assertEqual(ok.status_code, 200)
+        self.assertTrue(ok.json()["answerable"])
+        self.assertEqual(ok.json()["loaded_skills"], ["customer_lookup"])
+        self.assertEqual(sql_calls["count"], 1)
+
+        # Strict skill gating: if LLM reports NO_MATCHING_SKILL for remaining assigned skills,
+        # the persona MUST NOT run SQL or answer.
+        from langchain_core.messages import AIMessage
+        from personas_core.skill_selector import RoleSkillSelector
+
+        class _NoMatchSkillLLM:
+            def __init__(self) -> None:
+                self._round = 0
+
+            def bind_tools(self, tools):
+                del tools
+                return self
+
+            def invoke(self, messages):
+                del messages
+                self._round += 1
+                if self._round == 1:
+                    return AIMessage(content="", tool_calls=[{"name": "list_role_skills", "args": {}, "id": "nm1"}])
+                return AIMessage(
+                    content="NO_MATCHING_SKILL: Revenue analytics skill is not assigned to this persona.",
+                    tool_calls=[],
+                )
+
+        svc._skill_selector = RoleSkillSelector(registry=self.registry, chat_model=_NoMatchSkillLLM())
+        gated = client_a.post(
+            "/api/chat",
+            json={"question": "What is our completed revenue by category?", "persona": "products"},
+        )
+        self.assertEqual(gated.status_code, 200)
+        g_body = gated.json()
+        self.assertFalse(g_body["answerable"])
+        self.assertIsNone(g_body["generated_sql"])
+        self.assertEqual(g_body["loaded_skills"], [])
+        self.assertIn("does not have the required skill", g_body["answer"].lower())
+        self.assertEqual(sql_calls["count"], 1)
+
+        # Reset restores default YAML skills for session A
+        reset_res = client_a.delete("/api/personas/products/skills")
+        self.assertEqual(reset_res.status_code, 200)
+        self.assertFalse(reset_res.json()["is_customized"])
+        self.assertGreater(len(reset_res.json()["skills"]), 1)
 
 
 if __name__ == "__main__":

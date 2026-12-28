@@ -8,6 +8,5 @@ instructions: |
   Present suppliers sorted by the requested operational metric.
 
 tools:
+  - evaluate_supplier_health
   - search_similar_tables
-  - retrieve_schema_context
-  - run_validated_sql_query
