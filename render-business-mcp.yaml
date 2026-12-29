@@ -1,0 +1,36 @@
+# Separate Render Blueprint for the Phase 3 Business Tools MCP Server (Claude.ai Custom Connector).
+# Unauthenticated, read-only public catalog/analytics server over Streamable HTTP.
+# DO NOT apply or deploy automatically until explicitly approved.
+# Does NOT modify the existing ecommerce-rag-api service or Vercel frontend.
+services:
+  - type: web
+    name: ecommerce-business-mcp
+    runtime: python
+    buildCommand: pip install -r requirements-business-mcp.txt
+    startCommand: uvicorn business_mcp_server.server:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.14.3"
+      - key: APP_ENV
+        value: production
+      # Least-privilege read-only role ONLY (never admin DATABASE_URL).
+      - key: READONLY_DATABASE_URL
+        sync: false
+      - key: POSTGRES_SCHEMA
+        value: public
+      - key: POSTGRES_SSLMODE
+        value: require
+      - key: SQL_MAX_ROWS
+        value: "100"
+      - key: SQL_TIMEOUT_SECONDS
+        value: "5.0"
+      - key: BUSINESS_MCP_POOL_MIN_SIZE
+        value: "0"
+      - key: BUSINESS_MCP_POOL_MAX_SIZE
+        value: "2"
+      # Set to <service>.onrender.com,<service>.onrender.com:* to pass DNS-rebinding Host checks on Render.
+      - key: BUSINESS_MCP_ALLOWED_HOSTS
+        sync: false
+      - key: BUSINESS_MCP_ALLOWED_ORIGINS
+        value: https://claude.ai
