@@ -1,0 +1,24 @@
+# Dependencies for the standalone Business Tools MCP Server (business_mcp_server).
+# Strictly excludes ML, embedding, PDF, and OCR libraries (torch, sentence-transformers,
+# onnxruntime, chromadb, pymupdf, pytesseract, Pillow, google-genai).
+#
+# Note: fastapi, neo4j, groq, and langgraph are small pure-Python packages pulled in
+# transitively because business_mcp_server reuses the UNMODIFIED
+# personas_core.tool_registry.build_skill_business_tools(...) directly (zero logic duplication).
+mcp==2.4.1
+psycopg[binary]
+psycopg_pool
+sqlglot
+sqlparse
+PyYAML
+python-dotenv
+starlette
+uvicorn
+pydantic
+langchain-core
+fastapi
+neo4j
+groq
+langgraph
+numpy
+networkx
