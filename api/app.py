@@ -197,7 +197,12 @@ def create_app(
             headers=headers,
         )
 
-    @fastapi_app.get("/api/health", response_model=HealthResponse, tags=["System"])
+    @fastapi_app.get(
+        "/api/health",
+        response_model=HealthResponse,
+        response_model_exclude_none=True,
+        tags=["System"],
+    )
     def health_endpoint(svc: EcommerceRAGService = Depends(get_service)) -> HealthResponse:
         """Check connectivity and readiness of PostgreSQL, Neo4j Knowledge Graph, Neo4j vector index, and Groq."""
         return svc.check_health()

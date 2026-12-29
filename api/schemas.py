@@ -16,6 +16,7 @@ class HealthResponse(BaseModel):
     neo4j: HealthComponentStatus
     neo4j_vector_index: HealthComponentStatus
     groq: HealthComponentStatus
+    postgresql_mcp: HealthComponentStatus | None = None
 
 
 class RetrievedColumnOut(BaseModel):

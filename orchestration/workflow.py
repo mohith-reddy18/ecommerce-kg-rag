@@ -71,6 +71,7 @@ class EcommerceRAGWorkflow:
         get_persona_registry: Any | None = None,
         get_agent_chat_model: Any | None = None,
         get_pdf_service: Any | None = None,
+        get_pg_mcp_client: Any | None = None,
         retrieval_top_k: int = 8,
         retrieval_max_tables: int = 9,
         checkpointer: Any | None = None,
@@ -84,6 +85,7 @@ class EcommerceRAGWorkflow:
         self._get_persona_registry = get_persona_registry
         self._get_agent_chat_model = get_agent_chat_model
         self._get_pdf_service = get_pdf_service
+        self._get_pg_mcp_client = get_pg_mcp_client
         self._default_top_k = retrieval_top_k
         self._default_max_tables = retrieval_max_tables
         self._checkpointer = checkpointer
@@ -105,6 +107,30 @@ class EcommerceRAGWorkflow:
                 state.get("persona"), skill_override=override
             )
         return registry.get_persona(state.get("persona"))
+
+    def _resolve_sql_executor(
+        self,
+        *,
+        allowed_tables: frozenset[str] | None,
+        blocked_columns: frozenset[str],
+        role_name: str,
+    ) -> Any:
+        """Return MCP-backed executor when PG MCP is enabled, else the direct ReadOnlyPostgresExecutor."""
+        direct_exec = self._get_sql_executor()
+        if self._get_pg_mcp_client is None:
+            return direct_exec
+        mcp_client = self._get_pg_mcp_client()
+        if mcp_client is None or not getattr(getattr(mcp_client, "settings", None), "enabled", False):
+            return direct_exec
+        from mcp_client.pg_mcp_client import MCPBackedSQLExecutor
+
+        return MCPBackedSQLExecutor(
+            mcp_client=mcp_client,
+            fallback_executor=direct_exec,
+            allowed_tables=allowed_tables,
+            blocked_columns=blocked_columns,
+            role_name=role_name,
+        )
 
     def _effective_rbac_bounds(
         self, state: RAGState, persona_cfg: Any | None
@@ -420,10 +446,11 @@ class EcommerceRAGWorkflow:
         eff_tables, eff_blocked = self._effective_rbac_bounds(state, persona_cfg)
         initial_retrieval = reconstruction_retrieval_result(state)
 
+        role_name = persona_cfg.name if persona_cfg is not None else "current role"
         tool_ctx = ToolExecutionContext(
             allowed_tables=eff_tables,
             blocked_columns=eff_blocked,
-            role_name=persona_cfg.name if persona_cfg is not None else "current role",
+            role_name=role_name,
             skill_tool_owners=dict(state.get("skill_tool_owners") or {}),
             retrieved_result=initial_retrieval,
         )
@@ -432,7 +459,11 @@ class EcommerceRAGWorkflow:
             context=tool_ctx,
             retriever=self._get_retriever(),
             sql_validator=self._get_sql_validator(),
-            sql_executor=self._get_sql_executor(),
+            sql_executor=self._resolve_sql_executor(
+                allowed_tables=eff_tables,
+                blocked_columns=eff_blocked,
+                role_name=role_name,
+            ),
             pdf_service=(
                 self._get_pdf_service()
                 if (self._get_pdf_service is not None and "search_pdf_documents" in unlocked)
@@ -892,10 +923,15 @@ class EcommerceRAGWorkflow:
         raw_sql = state.get("generated_sql") or ""
         params = state.get("sql_parameters")
         validator: SQLValidator = self._get_sql_validator()
-        executor: ReadOnlyPostgresExecutor = self._get_sql_executor()
 
         persona_cfg = self._resolve_persona(state)
         eff_tables, eff_blocked = self._effective_rbac_bounds(state, persona_cfg)
+        role_name = persona_cfg.name if persona_cfg is not None else "current role"
+        executor = self._resolve_sql_executor(
+            allowed_tables=eff_tables,
+            blocked_columns=eff_blocked,
+            role_name=role_name,
+        )
         _emit_stream("sql_validation.started", stage="database", status="running", data={})
         try:
             try:
@@ -905,7 +941,7 @@ class EcommerceRAGWorkflow:
                         parameters=params,
                         allowed_tables=eff_tables,
                         blocked_columns=eff_blocked,
-                        role_name=persona_cfg.name if persona_cfg is not None else "current role",
+                        role_name=role_name,
                     )
                 else:
                     validated = validator.validate(sql=raw_sql, parameters=params)
@@ -925,11 +961,16 @@ class EcommerceRAGWorkflow:
         _emit_stream("sql_validation.completed", stage="database", status="completed", data={"tables": len(validated.referenced_tables)})
         _emit_stream("sql_execution.started", stage="database", status="running", data={})
         exec_result = executor.execute(validated)
+        exec_path = getattr(executor, "last_execution_path", "direct")
         _emit_stream(
             "sql_execution.completed",
             stage="database",
             status="completed" if exec_result.success else "failed",
-            data={"row_count": exec_result.row_count, "duration_ms": round(exec_result.duration_ms, 2)},
+            data={
+                "row_count": exec_result.row_count,
+                "duration_ms": round(exec_result.duration_ms, 2),
+                "execution_path": exec_path,
+            },
         )
         timings = dict(state.get("timings") or {})
         timings["sql_exec_ms"] = round(exec_result.duration_ms, 2)

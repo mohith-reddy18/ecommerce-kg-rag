@@ -109,11 +109,14 @@ class EcommerceRAGService:
         skill_selector: RoleSkillSelector | None = None,
         agent_chat_model: Any | None = None,
         pdf_service: Any | None = None,
+        pg_mcp_client: Any | None = None,
     ) -> None:
         self.settings = settings or load_settings()
         self._injected_sql_generator = sql_generator is not None
         self._agent_chat_model = agent_chat_model
         self._pdf_service = pdf_service
+        self._pg_mcp_client = pg_mcp_client
+        self._owns_pg_mcp_client = pg_mcp_client is None
         self._neo4j_conn = neo4j_conn
         self._owns_neo4j = neo4j_conn is None
 
@@ -213,11 +216,29 @@ class EcommerceRAGService:
                 get_persona_registry=self._get_persona_registry,
                 get_agent_chat_model=self._get_agent_chat_model,
                 get_pdf_service=self._get_pdf_service,
+                get_pg_mcp_client=self._get_pg_mcp_client,
                 retrieval_top_k=self.settings.retrieval_top_k,
                 retrieval_max_tables=self.settings.retrieval_max_tables,
                 checkpointer=cp,
             )
         return self._workflow
+
+    def _get_pg_mcp_client(self) -> Any | None:
+        """Lazily initialize the Streamable HTTP PostgreSQL MCP client when PG_MCP_ENABLED=true."""
+        with self._component_lock:
+            if self._pg_mcp_client is not None:
+                return self._pg_mcp_client
+            if not getattr(self.settings, "pg_mcp_enabled", False):
+                return None
+            from mcp_client.config import load_pg_mcp_client_settings
+            from mcp_client.pg_mcp_client import PostgresMCPClient
+
+            mcp_settings = load_pg_mcp_client_settings()
+            if not mcp_settings.enabled:
+                return None
+            self._pg_mcp_client = PostgresMCPClient(settings=mcp_settings)
+            self._owns_pg_mcp_client = True
+            return self._pg_mcp_client
 
     def _get_pdf_service(self) -> Any:
         """Lazily initialize PDFRAGService matching Intelligent-RAG (shares embedder only when model matches)."""
@@ -665,6 +686,12 @@ class EcommerceRAGService:
                 details="GROQ_API_KEY is not configured.",
             )
 
+        mcp_status: HealthComponentStatus | None = None
+        mcp_client = self._get_pg_mcp_client()
+        if mcp_client is not None:
+            ok, details = mcp_client.check_health()
+            mcp_status = HealthComponentStatus(status="ok" if ok else "error", details=details)
+
         all_ok = all(
             s.status == "ok"
             for s in (pg_status, neo4j_status, vector_status, groq_status)
@@ -675,6 +702,7 @@ class EcommerceRAGService:
             neo4j=neo4j_status,
             neo4j_vector_index=vector_status,
             groq=groq_status,
+            postgresql_mcp=mcp_status,
         )
 
     def get_knowledge_graph(self) -> GraphResponse:
@@ -1033,3 +1061,5 @@ class EcommerceRAGService:
             self._checkpoint_manager.close()
         if self._sql_executor is not None and hasattr(self._sql_executor, "close"):
             self._sql_executor.close()
+        if self._owns_pg_mcp_client and self._pg_mcp_client is not None and hasattr(self._pg_mcp_client, "close"):
+            self._pg_mcp_client.close()

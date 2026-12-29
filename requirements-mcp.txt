@@ -1,0 +1,14 @@
+# Lightweight dependencies for the standalone PostgreSQL MCP Server (pg_mcp_server).
+# Excludes ML, embedding, PDF, Neo4j, Groq, and LangChain/LangGraph packages
+# so the separate Render deployment stays well under 512 MB RAM.
+mcp==2.4.1
+psycopg[binary]
+psycopg_pool
+sqlglot
+sqlparse
+PyYAML
+python-dotenv
+starlette
+uvicorn
+pydantic
+

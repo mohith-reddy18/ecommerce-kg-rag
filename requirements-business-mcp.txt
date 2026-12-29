@@ -19,6 +19,9 @@ langchain-core
 fastapi
 neo4j
 groq
+langchain-groq
 langgraph
+langgraph-checkpoint-postgres
+python-multipart
 numpy
 networkx

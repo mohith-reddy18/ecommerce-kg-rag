@@ -429,7 +429,10 @@ def build_skill_business_tools(
                 "sql_execution.completed",
                 stage="database",
                 status="failed",
-                data={"duration_ms": round(exec_res.duration_ms, 2)},
+                data={
+                    "duration_ms": round(exec_res.duration_ms, 2),
+                    "execution_path": getattr(sql_executor, "last_execution_path", "direct"),
+                },
             )
             _emit_tool("tool.failed", tool_name, "failed", {"duration_ms": ms, "error": "ExecutionError"})
             return json.dumps({"status": "execution_error", "error": str(exec_res.error)})
@@ -461,7 +464,11 @@ def build_skill_business_tools(
             "sql_execution.completed",
             stage="database",
             status="completed",
-            data={"row_count": exec_res.row_count, "duration_ms": round(exec_res.duration_ms, 2)},
+            data={
+                "row_count": exec_res.row_count,
+                "duration_ms": round(exec_res.duration_ms, 2),
+                "execution_path": getattr(sql_executor, "last_execution_path", "direct"),
+            },
         )
         _emit_tool(
             "tool.completed",

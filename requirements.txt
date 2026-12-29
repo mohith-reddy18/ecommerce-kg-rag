@@ -24,4 +24,5 @@ pytesseract
 Pillow
 python-multipart
 google-genai
+mcp==2.4.1
 pytest

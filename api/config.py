@@ -78,6 +78,8 @@ class AppSettings:
     retrieval_top_k: int
     retrieval_max_tables: int
     embedding_provider: str = DEFAULT_EMBEDDING_PROVIDER
+    pg_mcp_enabled: bool = False
+    pg_mcp_fallback_direct: bool = True
 
 
 def load_settings(env_path: Path | str | None = None) -> AppSettings:
@@ -107,4 +109,6 @@ def load_settings(env_path: Path | str | None = None) -> AppSettings:
         retrieval_top_k=max(1, int(os.environ.get("RETRIEVAL_TOP_K", "8"))),
         retrieval_max_tables=max(1, int(os.environ.get("RETRIEVAL_MAX_TABLES", "9"))),
         embedding_provider=get_embedding_provider(),
+        pg_mcp_enabled=(os.environ.get("PG_MCP_ENABLED") or "").strip().lower() in ("1", "true", "yes", "on"),
+        pg_mcp_fallback_direct=(os.environ.get("PG_MCP_FALLBACK_DIRECT") or "true").strip().lower() in ("1", "true", "yes", "on"),
     )
