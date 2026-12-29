@@ -160,26 +160,40 @@ It stores business entities and their relationships, supporting relationship-awa
 ```text
 ecommerce-rag/
 │
-├── api/                    # FastAPI application and API services
-├── core/                   # Shared application configuration
+├── api/                    # FastAPI application, auth, SSE events, and services
+├── business_mcp_server/    # Standalone external Business Tools MCP Server (Render)
 ├── db/                     # PostgreSQL connections and schema handling
+├── embeddings/             # Embedding generation and Neo4j vector store
 ├── knowledge_graph/        # Knowledge graph construction and validation
-├── langgraph_workflow/     # Stateful LangGraph workflow
-├── nl2sql/                 # Natural-language SQL generation
-├── persistence/            # Conversation and session persistence
-├── retrieval/              # Hybrid and graph retrieval
+├── mcp_client/             # Phase 2 Streamable HTTP PostgreSQL MCP Client (feature-flagged)
+├── mcp_learning/           # Standalone Phase 1 MCP learning example (Streamable HTTP)
+├── migrations/             # SQL migrations (session lifecycle, read-only timeout)
+├── nl2sql/                 # Natural-language SQL generation and answer synthesis
+├── orchestration/          # Stateful LangGraph workflow and checkpointer
+├── pdf_rag/                # PDF ingestion, OCR, ChromaDB, and hybrid retrieval
+├── persistence/            # Conversation, session, and cookie persistence
+├── personas/               # Domain-based persona YAML definitions
+├── personas_core/          # Persona/skill registry, skill selector, internal tool registry
+├── pg_mcp_server/          # Phase 2 standalone PostgreSQL MCP Server (Streamable HTTP)
+├── retrieval/              # Hybrid vector and graph retrieval
 ├── semantic/               # Semantic schema definitions
-├── sql_guard/              # SQL validation and safe execution
+├── semantic_gen/           # Semantic YAML generation and validation
+├── skills/                 # Reusable YAML skills mapped to tools
+├── sql_guard/              # SQLGlot AST validation and safe read-only execution
 ├── tests/                  # Unit and integration tests
 ├── data/                   # Local schema and source data
 ├── frontend/               # React + Vite application
 ├── migrate_sqlite_to_postgres.py
 ├── extract_schema.py
-├── render.yaml
+├── render.yaml             # Existing FastAPI backend Blueprint
+├── render-business-mcp.yaml # Separate Business Tools MCP Server Blueprint
+├── requirements.txt
+├── requirements-business-mcp.txt
+├── requirements-mcp.txt
 └── README.md
 ```
 
-*Directory names above describe the major project components; the actual repository structure may contain additional modules.*
+*Directory names above reflect the current repository structure.*
 
 ## Running Locally
 
@@ -274,14 +288,56 @@ Integration tests may require configured PostgreSQL, Neo4j, and Groq credentials
 
 The project includes deployment configuration for:
 
-- **Frontend:** Vercel
-- **Backend:** Render
+- **Frontend:** Vercel (`frontend/vercel.json`)
+- **Existing Chatbot Backend:** Render (`render.yaml` — `ecommerce-rag-api`)
+- **External Business Tools MCP Server:** Render (`render-business-mcp.yaml` — `ecommerce-business-mcp`, separate service)
 - **Graph Database:** Neo4j AuraDB
-- **Business and Application Database:** PostgreSQL
+- **Business and Application Database:** PostgreSQL (shared read-only role for the external MCP server; no separate database required)
 
 Production deployment requires configuring environment variables, database connections, allowed CORS origins, and secure cookie settings.
 
-The deployment configuration is provided as preparation; actual production deployment must be completed and verified separately.
+## External Business Tools MCP Server (Separate Integration)
+
+This repository also contains a **separate, independently deployed** Python MCP Server (`business_mcp_server/`) built with the official Python MCP SDK (`mcp==2.4.1`) over **Streamable HTTP**.
+
+> **Important separation:** The existing E-commerce Hybrid Graph RAG chatbot (React/Vite + FastAPI + LangGraph + Groq + internal `personas_core/tool_registry.py`) does **not** route its business-tool execution through this external MCP server. Existing personas, RBAC, SQL validation, Neo4j retrieval, PDF RAG, and RAG workflows remain separate and unchanged.
+
+### Five Exposed Read-Only Tools
+
+The server reuses the unmodified `personas_core.tool_registry.build_skill_business_tools(...)` functions and exposes exactly five tools:
+
+| Tool | Responsibility |
+|---|---|
+| `browse_active_catalog` | Browse active public catalog products, categories, unit prices, and descriptions. |
+| `analyze_product_performance` | Analyze product sales velocity, revenue, review count, and average rating. |
+| `rollup_category_hierarchy` | Aggregate units sold and revenue across parent-child category hierarchies. |
+| `summarize_product_reviews` | Retrieve product review counts, average ratings, and feedback highlights (no customer PII). |
+| `list_active_offers` | Retrieve active public coupon codes, discount terms, and validity dates. |
+
+See [`business_mcp_server/README.md`](business_mcp_server/README.md) for exact parameter schemas, constraints, environment variable names, and local run/test commands.
+
+### Security & Deployment Summary
+
+- **Unauthenticated by design:** As explicitly decided, the external Business MCP server has no authentication, OAuth, or JWT. **Anyone who knows its public URL can call these five read-only tools**, including aggregated product/category sales and revenue totals derived from `order_items`.
+- **Retained safeguards:** Reuses the existing least-privilege `READONLY_DATABASE_URL` (no separate database), `SQLValidator` AST checks, fixed five-table allowlist (`categories`, `products`, `reviews`, `coupons`, `order_items`), zero PII tables, row limits (`SQL_MAX_ROWS=100`), statement timeouts (`SQL_TIMEOUT_SECONDS=5.0`), `Host`/`Origin` DNS-rebinding protection, `256 KB` body cap, and sanitized error responses.
+- **Render service:** `ecommerce-business-mcp` (`render-business-mcp.yaml`)
+  - Build: `pip install -r requirements-business-mcp.txt`
+  - Start: `uvicorn business_mcp_server.server:app --host 0.0.0.0 --port $PORT`
+  - Health endpoint: `https://ecommerce-business-mcp.onrender.com/healthz`
+  - MCP endpoint: `https://ecommerce-business-mcp.onrender.com/mcp`
+  - Transport: Streamable HTTP (`stateless_http=True`)
+  - Claude.ai Custom Connector: **`E-commerce Business MCP`** (**Connected**)
+
+### Verification Summary
+
+- **Direct remote Python MCP SDK (`mcp==2.4.1`, unauthenticated Streamable HTTP):**
+  - `GET /healthz` returned HTTP `200` (`healthy`, `postgresql.status: "ok"`).
+  - MCP initialization succeeded and `tools/list` returned **exact 5 approved tools**.
+  - All five tools (`browse_active_catalog`, `analyze_product_performance`, `rollup_category_hierarchy`, `summarize_product_reviews`, `list_active_offers`) executed against the deployed PostgreSQL database with `STATUS: ok`, `MCP_IS_ERROR: False`, and `TRUNCATED: False`.
+- **Manual Claude.ai verification:**
+  - Claude.ai connected successfully to **E-commerce Business MCP**.
+  - Manually confirmed through Claude.ai: active product catalog retrieval (`browse_active_catalog`) and product performance sales/revenue analysis (`analyze_product_performance`).
+  - The remaining three tools were verified via the remote Python MCP SDK above rather than individually re-tested inside Claude.ai.
 
 ## Security Considerations
 
