@@ -1,0 +1,29 @@
+# Production Render dependencies for ecommerce-rag-api.
+# Mirrors requirements.txt excluding sentence-transformers (pulls PyTorch/CUDA; Render uses ONNX) and pytest.
+groq
+python-dotenv
+PyYAML
+networkx
+onnxruntime
+tokenizers
+huggingface-hub
+numpy
+neo4j
+fastapi
+uvicorn
+sqlparse
+sqlglot
+psycopg[binary]
+psycopg_pool
+langchain-core
+langchain-groq
+langgraph
+langgraph-checkpoint-postgres
+pymupdf
+chromadb
+pytesseract
+Pillow
+python-multipart
+google-genai
+mcp==2.4.1
+

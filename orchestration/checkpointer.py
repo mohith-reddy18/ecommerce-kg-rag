@@ -48,6 +48,7 @@ class PostgresCheckpointManager:
                         "autocommit": True,
                         "prepare_threshold": 0,
                         "row_factory": dict_row,
+                        "connect_timeout": 5,
                     },
                 )
             except Exception as exc:
