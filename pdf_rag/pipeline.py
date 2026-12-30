@@ -64,6 +64,8 @@ class PDFRAGService:
         self._vector_store = vector_store
         self._reranker = reranker
         self._manifest_lock = threading.Lock()
+        self._embedder_lock = threading.Lock()
+        self._ingest_semaphore = threading.Semaphore(max(1, int(self.settings.max_concurrent_ingests)))
         self._doc_locks_guard = threading.Lock()
         self._doc_locks: dict[str, threading.Lock] = {}
         self._manifest_path = self.settings.storage_dir / _MANIFEST_NAME
@@ -83,10 +85,12 @@ class PDFRAGService:
 
     def _get_embedder(self) -> SchemaEmbedder:
         if self._embedder is None:
-            if self._embedder_factory is not None:
-                self._embedder = self._embedder_factory()
-            else:
-                self._embedder = SchemaEmbedder(model_name=self.settings.embedding_model)
+            with self._embedder_lock:
+                if self._embedder is None:
+                    if self._embedder_factory is not None:
+                        self._embedder = self._embedder_factory()
+                    else:
+                        self._embedder = SchemaEmbedder(model_name=self.settings.embedding_model)
         return self._embedder
 
     def get_vector_store(self) -> PDFVectorStore:
@@ -149,14 +153,15 @@ class PDFRAGService:
 
         document_id = hashlib.sha256(file_content).hexdigest()[:16]
         doc_lock = self._get_doc_lock(document_id)
-        with doc_lock:
-            return self._ingest_pdf_locked(
-                document_id=document_id,
-                safe_name=safe_name,
-                file_content=file_content,
-                overwrite_duplicate=overwrite_duplicate,
-                progress_callback=progress_callback,
-            )
+        with self._ingest_semaphore:
+            with doc_lock:
+                return self._ingest_pdf_locked(
+                    document_id=document_id,
+                    safe_name=safe_name,
+                    file_content=file_content,
+                    overwrite_duplicate=overwrite_duplicate,
+                    progress_callback=progress_callback,
+                )
 
     def _ingest_pdf_locked(
         self,
@@ -209,6 +214,7 @@ class PDFRAGService:
         wrote_file = False
         wrote_summary = False
         wrote_chunks = False
+        started_indexing = False
 
         try:
             extracted_pages = extract_pdf(
@@ -240,6 +246,9 @@ class PDFRAGService:
                 gemini_api_key=self.settings.gemini_api_key,
             )
             wrote_summary = True
+            page_count = len(extracted_pages)
+            methods = sorted({str(p.get("extraction_method") or "digital") for p in extracted_pages})
+            del extracted_pages
             if progress_callback:
                 progress_callback(
                     "pdf.summary_completed",
@@ -268,20 +277,21 @@ class PDFRAGService:
                         "document_id": document_id,
                         "filename": safe_name,
                         "chunk_count": len(chunks),
-                        "page_count": len(extracted_pages),
+                        "page_count": page_count,
                     },
                 )
 
+            started_indexing = True
             stored_count = store.store_chunks(
                 chunks,
                 replace_existing=overwrite_duplicate,
                 progress_callback=progress_callback,
             )
-            methods = sorted({str(p.get("extraction_method") or "digital") for p in extracted_pages})
+            del chunks
             record = {
                 "document_id": document_id,
                 "filename": safe_name,
-                "page_count": len(extracted_pages),
+                "page_count": page_count,
                 "chunk_count": stored_count,
                 "extraction_methods": methods,
                 "size_bytes": len(file_content),
@@ -301,7 +311,7 @@ class PDFRAGService:
                         "filename": safe_name,
                         "status": "indexed",
                         "chunk_count": stored_count,
-                        "page_count": len(extracted_pages),
+                        "page_count": page_count,
                     },
                 )
             return {
@@ -310,6 +320,15 @@ class PDFRAGService:
                 "message": "PDF uploaded and indexed successfully.",
             }
         except Exception as exc:
+            if started_indexing and not overwrite_duplicate:
+                try:
+                    store.delete_document(document_id)
+                except Exception as cleanup_exc:
+                    logger.warning(
+                        "Failed cleaning up partial vectors for %s (%s).",
+                        document_id,
+                        type(cleanup_exc).__name__,
+                    )
             if wrote_file and not existed_before:
                 file_path.unlink(missing_ok=True)
             if wrote_summary and not overwrite_duplicate:

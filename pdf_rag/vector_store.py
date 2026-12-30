@@ -13,6 +13,9 @@ from pdf_rag.config import DEFAULT_CHROMA_COLLECTION
 logger = logging.getLogger(__name__)
 
 
+DEFAULT_CHROMA_UPSERT_BATCH_SIZE = 32
+
+
 def _build_chunk_id(metadata: dict[str, Any]) -> str:
     doc_key = metadata.get("document_id") or metadata["filename"]
     return f"{doc_key}_{metadata['page_number']}_{metadata['chunk_index']}"
@@ -79,7 +82,7 @@ class PDFVectorStore:
         replace_existing: bool = True,
         progress_callback: Callable[[str, str, dict[str, Any]], None] | None = None,
     ) -> int:
-        """Generate embeddings via shared SchemaEmbedder and upsert chunks into ChromaDB."""
+        """Embed and upsert chunks in bounded batches via shared SchemaEmbedder to cap peak RAM."""
         if not chunks:
             return 0
 
@@ -87,15 +90,46 @@ class PDFVectorStore:
         first_meta = chunks[0]["metadata"]
         doc_id = first_meta.get("document_id")
         filename = str(first_meta.get("filename") or "")
+        total_chunks = len(chunks)
 
-        texts = [chunk["text"] for chunk in chunks]
         if progress_callback:
             progress_callback(
                 "pdf.embedding_started",
                 "running",
-                {"filename": filename, "document_id": doc_id, "chunks": len(texts)},
+                {"filename": filename, "document_id": doc_id, "chunks": total_chunks},
             )
-        embeddings = self._get_embedder().embed_texts(texts)
+        if progress_callback:
+            progress_callback(
+                "pdf.indexing_started",
+                "running",
+                {"filename": filename, "document_id": doc_id, "chunks": total_chunks},
+            )
+
+        embedder = self._get_embedder()
+        dim = 0
+        with self._lock:
+            if replace_existing:
+                if doc_id is not None:
+                    collection.delete(where={"document_id": doc_id})
+                else:
+                    collection.delete(where={"filename": filename})
+
+            for start in range(0, total_chunks, DEFAULT_CHROMA_UPSERT_BATCH_SIZE):
+                batch = chunks[start : start + DEFAULT_CHROMA_UPSERT_BATCH_SIZE]
+                batch_texts = [chunk["text"] for chunk in batch]
+                batch_embeddings = embedder.embed_texts(batch_texts)
+                if not dim and batch_embeddings:
+                    dim = len(batch_embeddings[0])
+                batch_ids = [_build_chunk_id(chunk["metadata"]) for chunk in batch]
+                batch_metas = [chunk["metadata"] for chunk in batch]
+                collection.upsert(
+                    ids=batch_ids,
+                    documents=batch_texts,
+                    embeddings=batch_embeddings,
+                    metadatas=batch_metas,
+                )
+                del batch, batch_texts, batch_embeddings, batch_ids, batch_metas
+
         if progress_callback:
             progress_callback(
                 "pdf.embedding_completed",
@@ -103,39 +137,17 @@ class PDFVectorStore:
                 {
                     "filename": filename,
                     "document_id": doc_id,
-                    "chunks": len(texts),
-                    "dimension": len(embeddings[0]) if embeddings else 0,
+                    "chunks": total_chunks,
+                    "dimension": dim,
                 },
-            )
-
-        ids = [_build_chunk_id(chunk["metadata"]) for chunk in chunks]
-        metadatas = [chunk["metadata"] for chunk in chunks]
-
-        if progress_callback:
-            progress_callback(
-                "pdf.indexing_started",
-                "running",
-                {"filename": filename, "document_id": doc_id, "chunks": len(chunks)},
-            )
-        with self._lock:
-            if replace_existing:
-                if doc_id is not None:
-                    collection.delete(where={"document_id": doc_id})
-                else:
-                    collection.delete(where={"filename": filename})
-            collection.upsert(
-                ids=ids,
-                documents=texts,
-                embeddings=embeddings,
-                metadatas=metadatas,
             )
         if progress_callback:
             progress_callback(
                 "pdf.indexing_completed",
                 "completed",
-                {"filename": filename, "document_id": doc_id, "stored_chunks": len(chunks)},
+                {"filename": filename, "document_id": doc_id, "stored_chunks": total_chunks},
             )
-        return len(chunks)
+        return total_chunks
 
     def query(
         self,

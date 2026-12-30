@@ -931,8 +931,11 @@ def create_app(
         def _worker() -> None:
             results: list[dict[str, Any]] = []
             try:
-                for filename, content in payloads:
+                for idx in range(len(payloads)):
+                    filename, content = payloads[idx]
+                    payloads[idx] = ("", b"")
                     if cancel_event.is_set():
+                        del content
                         break
                     try:
                         res = pdf_svc.ingest_pdf(
@@ -960,6 +963,8 @@ def create_app(
                                 "error": type(exc).__name__,
                             }
                         )
+                    finally:
+                        del content
                 emitter.emit(
                     "request.completed",
                     stage="request",

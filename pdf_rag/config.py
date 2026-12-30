@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from db.connection import PROJECT_ROOT
+from embeddings.embedder import DEFAULT_EMBEDDING_MODEL
 
 DEFAULT_PDF_STORAGE_DIR = PROJECT_ROOT / "data" / "pdf_storage"
 DEFAULT_MAX_PDF_UPLOAD_BYTES = 20 * 1024 * 1024  # 20 MB per file
@@ -41,6 +42,7 @@ class PDFStorageSettings:
     reranker_enabled: bool = True
     reranker_model: str = DEFAULT_RERANKER_MODEL
     persist_chunk_files: bool = True
+    max_concurrent_ingests: int = 2
     tesseract_cmd: str | None = None
     gemini_api_key: str | None = field(default=None, repr=False)
     is_ephemeral_warning: bool = False
@@ -110,8 +112,9 @@ def load_pdf_settings() -> PDFStorageSettings:
             except ImportError:
                 pass
 
-    # Match Intelligent-RAG's BGE-small-en-v1.5 locally; Render can override via PDF_EMBEDDING_MODEL.
-    default_embed_model = DEFAULT_PDF_EMBEDDING_MODEL
+    # Match Intelligent-RAG's BGE-small-en-v1.5 locally; default to the shared Neo4j MiniLM model on Render
+    # so unsynced Render services cannot accidentally load two 384-dim ONNX models into 512 MB RAM.
+    default_embed_model = DEFAULT_EMBEDDING_MODEL if is_render else DEFAULT_PDF_EMBEDDING_MODEL
     pdf_embed_model = (os.environ.get("PDF_EMBEDDING_MODEL") or default_embed_model).strip() or default_embed_model
 
     # Disable heavy CrossEncoder by default on memory-constrained Render unless explicitly opted in.
@@ -120,6 +123,15 @@ def load_pdf_settings() -> PDFStorageSettings:
 
     # Skip redundant write-only per-chunk JSON mirrors on Render's ephemeral disk by default.
     persist_chunk_files = _env_bool("PDF_PERSIST_CHUNK_FILES", not is_render)
+
+    # Serialize memory-intensive PDF ingestion on Render Free to prevent concurrent peak-RAM spikes.
+    default_concurrency = 1 if is_render else 2
+    try:
+        max_concurrent_ingests = max(
+            1, int(os.environ.get("PDF_MAX_CONCURRENT_INGESTS", str(default_concurrency)))
+        )
+    except ValueError:
+        max_concurrent_ingests = default_concurrency
 
     # Warn if running on Render without an explicit mounted persistent disk path.
     ephemeral_warning = is_prod and not raw_base
@@ -143,6 +155,7 @@ def load_pdf_settings() -> PDFStorageSettings:
         reranker_model=(os.environ.get("PDF_RERANKER_MODEL") or DEFAULT_RERANKER_MODEL).strip()
         or DEFAULT_RERANKER_MODEL,
         persist_chunk_files=persist_chunk_files,
+        max_concurrent_ingests=max_concurrent_ingests,
         tesseract_cmd=(os.environ.get("TESSERACT_CMD") or "").strip() or None,
         gemini_api_key=(os.environ.get("GEMINI_API_KEY") or "").strip() or None,
         is_ephemeral_warning=ephemeral_warning,

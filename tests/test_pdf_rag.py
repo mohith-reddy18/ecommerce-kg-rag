@@ -5,11 +5,12 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pymupdf
 from fastapi.testclient import TestClient
@@ -900,6 +901,273 @@ class PDFRagIntegrationTests(unittest.TestCase):
             svc.delete_document(doc_id)
             self.assertEqual(load_all_summaries(cfg.resolved_summaries_path()), [])
             self.assertEqual(list(cfg.resolved_chunks_dir().glob(f"*_{doc_id[:8]}")), [])
+
+    def test_gemini_503_504_fallback_and_render_retry_defaults(self) -> None:
+        from google.genai import errors as genai_errors
+
+        from pdf_rag import gemini_client
+
+        # Render defaults bound timeout and retry attempts tightly to avoid platform timeouts.
+        with patch.dict(os.environ, {"RENDER": "true"}, clear=False):
+            os.environ.pop("GEMINI_TIMEOUT_MS", None)
+            os.environ.pop("GEMINI_RETRY_ATTEMPTS", None)
+            self.assertEqual(gemini_client._resolve_timeout_and_attempts(), (15_000, 2))
+
+        calls: list[str] = []
+
+        class _FakeModels:
+            def __init__(self, responses):
+                self._responses = list(responses)
+
+            def generate_content(self, **kwargs):
+                calls.append(kwargs["model"])
+                nxt = self._responses.pop(0)
+                if isinstance(nxt, Exception):
+                    raise nxt
+                return SimpleNamespace(text=nxt)
+
+        err_503 = genai_errors.APIError(503, {"error": {"message": "UNAVAILABLE"}})
+        err_504 = genai_errors.APIError(504, {"error": {"message": "DEADLINE_EXCEEDED"}})
+        err_401 = genai_errors.APIError(401, {"error": {"message": "UNAUTHORIZED"}})
+
+        # 503 on primary falls back cleanly to fallback model.
+        fake_client = SimpleNamespace(models=_FakeModels([err_503, "fallback ok"]))
+        with patch.object(gemini_client, "get_gemini_client", return_value=fake_client):
+            out = gemini_client.generate_content_with_fallback("prompt", api_key="k")
+        self.assertEqual(out, "fallback ok")
+        self.assertEqual(calls, [gemini_client.PRIMARY_MODEL, gemini_client.FALLBACK_MODEL])
+
+        # 504 on primary also falls back cleanly.
+        calls.clear()
+        fake_client = SimpleNamespace(models=_FakeModels([err_504, "lite recovered"]))
+        with patch.object(gemini_client, "get_gemini_client", return_value=fake_client):
+            out = gemini_client.generate_content_with_fallback("prompt", api_key="k")
+        self.assertEqual(out, "lite recovered")
+        self.assertEqual(calls, [gemini_client.PRIMARY_MODEL, gemini_client.FALLBACK_MODEL])
+
+        # 401 fails fast without calling fallback model.
+        calls.clear()
+        fake_client = SimpleNamespace(models=_FakeModels([err_401, "should not run"]))
+        with patch.object(gemini_client, "get_gemini_client", return_value=fake_client):
+            with self.assertRaises(genai_errors.APIError):
+                gemini_client.generate_content_with_fallback("prompt", api_key="k")
+        self.assertEqual(calls, [gemini_client.PRIMARY_MODEL])
+
+    def test_upload_succeeds_when_gemini_temporarily_unavailable(self) -> None:
+        from google.genai import errors as genai_errors
+
+        from pdf_rag.summary_service import load_all_summaries
+
+        err_503 = genai_errors.APIError(503, {"error": {"message": "UNAVAILABLE"}})
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            base = Path(tmp)
+            cfg = PDFStorageSettings(
+                storage_dir=base,
+                uploads_dir=base / "uploads",
+                chroma_dir=base / "chroma_db",
+                chunks_dir=base / "chunks",
+                summaries_path=base / "document_summaries.json",
+                collection_name="gemini_fallback_test",
+                embedding_model="sentence-transformers/all-MiniLM-L6-v2",
+                query_instruction="",
+                reranker_enabled=False,
+                persist_chunk_files=False,
+                gemini_api_key="dummy-key",
+            )
+            svc = PDFRAGService(settings=cfg, embedder=_DeterministicEmbedder())
+            pdf_bytes = _make_digital_pdf([
+                "Return policy guarantees refunds within 30 calendar days.",
+                "Warranty covers manufacturing defects for 24 months.",
+            ])
+            with patch("pdf_rag.summary_service.generate_content_with_fallback", side_effect=err_503):
+                res = svc.ingest_pdf(file_content=pdf_bytes, filename="policy.pdf")
+            self.assertEqual(res["status"], "indexed")
+            self.assertEqual(res["chunk_count"], 2)
+            summaries = load_all_summaries(cfg.resolved_summaries_path())
+            self.assertEqual(len(summaries), 1)
+            self.assertIn("Return policy", summaries[0]["master_summary"])
+            ret = svc.retrieve(query="warranty defects", top_k=2)
+            self.assertTrue(len(ret.chunks) > 0)
+            self.assertEqual(ret.citations[0]["filename"], "policy.pdf")
+
+    def test_partial_upsert_failure_cleans_new_upload_and_preserves_overwrite(self) -> None:
+        from pdf_rag.summary_service import load_all_summaries
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            base = Path(tmp)
+            cfg = PDFStorageSettings(
+                storage_dir=base,
+                uploads_dir=base / "uploads",
+                chroma_dir=base / "chroma_db",
+                chunks_dir=base / "chunks",
+                summaries_path=base / "document_summaries.json",
+                collection_name="partial_cleanup_test",
+                embedding_model="sentence-transformers/all-MiniLM-L6-v2",
+                query_instruction="",
+                reranker_enabled=False,
+                persist_chunk_files=True,
+            )
+            svc = PDFRAGService(settings=cfg, embedder=_DeterministicEmbedder())
+            # 35 chunks triggers two ChromaDB upsert batches (32 + 3).
+            many_pages = [f"Page {i} refund warranty policy details number {i}." for i in range(1, 36)]
+            pdf_bytes = _make_digital_pdf(many_pages)
+
+            store = svc.get_vector_store()
+            real_col = store._get_collection()
+            upsert_calls = {"n": 0}
+            real_upsert = real_col.upsert
+
+            def _fail_second_upsert(**kwargs):
+                upsert_calls["n"] += 1
+                if upsert_calls["n"] == 2:
+                    raise RuntimeError("simulated mid-batch Chroma failure")
+                return real_upsert(**kwargs)
+
+            with patch.object(real_col, "upsert", side_effect=_fail_second_upsert):
+                with self.assertRaises(RuntimeError):
+                    svc.ingest_pdf(file_content=pdf_bytes, filename="large.pdf")
+
+            # Partial batch vectors, PDF file, summary, and chunk folder must all be cleaned up.
+            self.assertEqual(store.count(), 0)
+            self.assertEqual(list(cfg.uploads_dir.glob("*.pdf")), [])
+            self.assertEqual(load_all_summaries(cfg.resolved_summaries_path()), [])
+            self.assertEqual(list(cfg.resolved_chunks_dir().iterdir()), [])
+
+            # Now succeed cleanly, then fail on overwrite: existing doc must stay intact.
+            ok_res = svc.ingest_pdf(file_content=pdf_bytes, filename="large.pdf")
+            self.assertEqual(ok_res["chunk_count"], 35)
+            doc_id = ok_res["document_id"]
+            with patch.object(store, "store_chunks", side_effect=RuntimeError("overwrite fail")):
+                with self.assertRaises(RuntimeError):
+                    svc.ingest_pdf(file_content=pdf_bytes, filename="large.pdf", overwrite_duplicate=True)
+
+            self.assertTrue((cfg.uploads_dir / f"{doc_id}.pdf").exists())
+            self.assertEqual(len(load_all_summaries(cfg.resolved_summaries_path())), 1)
+            self.assertEqual(store.count(), 35)
+
+    def test_onnx_batched_encode_matches_unbatched_with_low_arena_memory(self) -> None:
+        import numpy as np
+
+        from embeddings.embedder import _OnnxSentenceEmbedder
+
+        emb = _OnnxSentenceEmbedder("sentence-transformers/all-MiniLM-L6-v2")
+        texts = [f"E-commerce document passage {i}: returns, warranty, SLA, shipping." for i in range(17)]
+        batched = emb.encode(texts, batch_size=8)
+        unbatched = emb.encode(texts, batch_size=17)
+        self.assertEqual(batched.shape, (17, 384))
+        max_diff = float(np.max(np.abs(batched - unbatched)))
+        self.assertLess(max_diff, 1e-5)
+        norms = np.linalg.norm(batched, axis=1)
+        self.assertTrue(np.allclose(norms, 1.0, atol=1e-5))
+
+    def test_render_defaults_use_shared_minilm_and_single_concurrency(self) -> None:
+        from embeddings.embedder import DEFAULT_EMBEDDING_MODEL
+        from pdf_rag.config import DEFAULT_PDF_EMBEDDING_MODEL, load_pdf_settings
+
+        # Render defaults share Neo4j's MiniLM model and serialize ingestion.
+        with patch.dict(os.environ, {"RENDER": "true"}, clear=False):
+            os.environ.pop("PDF_EMBEDDING_MODEL", None)
+            os.environ.pop("PDF_MAX_CONCURRENT_INGESTS", None)
+            os.environ.pop("PDF_PERSIST_CHUNK_FILES", None)
+            os.environ.pop("PDF_RERANKER_ENABLED", None)
+            cfg = load_pdf_settings()
+            self.assertEqual(cfg.embedding_model, DEFAULT_EMBEDDING_MODEL)
+            self.assertEqual(cfg.query_instruction, "")
+            self.assertEqual(cfg.max_concurrent_ingests, 1)
+            self.assertFalse(cfg.persist_chunk_files)
+            self.assertFalse(cfg.reranker_enabled)
+
+        # Local development defaults remain unchanged (BGE-small, chunk files persisted).
+        with patch.dict(os.environ, {"RENDER": "false"}, clear=False):
+            os.environ.pop("PDF_EMBEDDING_MODEL", None)
+            os.environ.pop("PDF_MAX_CONCURRENT_INGESTS", None)
+            os.environ.pop("PDF_PERSIST_CHUNK_FILES", None)
+            cfg_local = load_pdf_settings()
+            self.assertEqual(cfg_local.embedding_model, DEFAULT_PDF_EMBEDDING_MODEL)
+            self.assertEqual(cfg_local.max_concurrent_ingests, 2)
+            self.assertTrue(cfg_local.persist_chunk_files)
+
+    def test_concurrent_ingest_limit_and_locked_embedder_factory(self) -> None:
+        import threading
+        import time
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            base = Path(tmp)
+            cfg = PDFStorageSettings(
+                storage_dir=base,
+                uploads_dir=base / "uploads",
+                chroma_dir=base / "chroma_db",
+                chunks_dir=base / "chunks",
+                summaries_path=base / "document_summaries.json",
+                collection_name="concurrency_test",
+                embedding_model="sentence-transformers/all-MiniLM-L6-v2",
+                query_instruction="",
+                reranker_enabled=False,
+                persist_chunk_files=False,
+                max_concurrent_ingests=1,
+            )
+            factory_calls = 0
+            factory_lock = threading.Lock()
+
+            def _factory():
+                nonlocal factory_calls
+                time.sleep(0.05)
+                with factory_lock:
+                    factory_calls += 1
+                return _DeterministicEmbedder()
+
+            svc = PDFRAGService(settings=cfg, embedder_factory=_factory)
+
+            # Concurrent _get_embedder() invokes factory exactly once.
+            threads = [threading.Thread(target=svc._get_embedder) for _ in range(4)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            self.assertEqual(factory_calls, 1)
+
+            # Two distinct concurrent uploads must be serialized (peak_active == 1).
+            active = 0
+            peak_active = 0
+            state_lock = threading.Lock()
+            orig_extract = extract_pdf
+
+            def _tracked_extract(*args, **kwargs):
+                nonlocal active, peak_active
+                with state_lock:
+                    active += 1
+                    peak_active = max(peak_active, active)
+                try:
+                    time.sleep(0.08)
+                    return orig_extract(*args, **kwargs)
+                finally:
+                    with state_lock:
+                        active -= 1
+
+            p1 = _make_digital_pdf(["First concurrent document about refunds."])
+            p2 = _make_digital_pdf(["Second concurrent document about warranties."])
+            errors: list[Exception] = []
+
+            def _run(data, name):
+                try:
+                    svc.ingest_pdf(file_content=data, filename=name)
+                except Exception as exc:
+                    errors.append(exc)
+
+            with patch("pdf_rag.pipeline.extract_pdf", side_effect=_tracked_extract):
+                t1 = threading.Thread(target=_run, args=(p1, "first.pdf"))
+                t2 = threading.Thread(target=_run, args=(p2, "second.pdf"))
+                t1.start()
+                t2.start()
+                # Lightweight list_documents() must remain callable while uploads run.
+                listed = svc.list_documents()
+                self.assertIsInstance(listed, list)
+                t1.join()
+                t2.join()
+
+            self.assertEqual(errors, [])
+            self.assertEqual(peak_active, 1)
+            self.assertEqual(len(svc.list_documents()), 2)
 
 
 if __name__ == "__main__":

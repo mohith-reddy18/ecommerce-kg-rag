@@ -17,6 +17,7 @@ from pdf_rag.gemini_client import (
 logger = logging.getLogger(__name__)
 
 PAGES_PER_SECTION = 10
+MAX_SECTION_EXCERPT_CHARS = 12_000
 _STORE_LOCK = threading.Lock()
 
 
@@ -162,7 +163,19 @@ def generate_document_summaries(
         batch = sorted_pages[idx : idx + PAGES_PER_SECTION]
         start_page = int(batch[0]["page_number"])
         end_page = int(batch[-1]["page_number"])
-        combined_text = "\n\n".join(f"[Page {p['page_number']}]\n{p['text']}" for p in batch)
+        parts: list[str] = []
+        used_chars = 0
+        for p in batch:
+            remaining = MAX_SECTION_EXCERPT_CHARS - used_chars
+            if remaining <= 0:
+                break
+            chunk_str = f"[Page {p['page_number']}]\n{p['text']}"
+            if len(chunk_str) > remaining:
+                chunk_str = chunk_str[:remaining]
+            parts.append(chunk_str)
+            used_chars += len(chunk_str) + 2
+        combined_text = "\n\n".join(parts)
+        del parts
         section_summary = _summarize_section(
             filename,
             start_page,

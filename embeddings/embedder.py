@@ -193,7 +193,9 @@ class _OnnxSentenceEmbedder:
             sess_options.intra_op_num_threads = 1
             sess_options.inter_op_num_threads = 1
             sess_options.enable_mem_pattern = True
-            sess_options.enable_cpu_mem_arena = True
+            # Disable persistent CPU memory arena by default to avoid retaining peak activation buffers on low-RAM hosts.
+            arena_raw = (os.environ.get("ONNX_ENABLE_CPU_MEM_ARENA") or "false").strip().lower()
+            sess_options.enable_cpu_mem_arena = arena_raw in ("1", "true", "yes", "on")
             self._session = ort.InferenceSession(
                 str(model_path),
                 sess_options=sess_options,
@@ -218,35 +220,48 @@ class _OnnxSentenceEmbedder:
         convert_to_numpy: bool = True,
         normalize_embeddings: bool = True,
         show_progress_bar: bool = False,
+        batch_size: int | None = None,
     ) -> Any:
         del convert_to_numpy, show_progress_bar
         np = self._np
-        encodings = self._tokenizer.encode_batch(texts)
+        if not texts:
+            return np.empty((0, self._embedding_dim), dtype=np.float32)
 
-        input_ids = np.array([enc.ids for enc in encodings], dtype=np.int64)
-        attention_mask = np.array([enc.attention_mask for enc in encodings], dtype=np.int64)
-        feed: dict[str, Any] = {
-            "input_ids": input_ids,
-            "attention_mask": attention_mask,
-        }
-        if "token_type_ids" in self._input_names:
-            feed["token_type_ids"] = np.array([enc.type_ids for enc in encodings], dtype=np.int64)
+        eff_batch = (
+            max(1, int(batch_size))
+            if batch_size is not None
+            else max(1, int(os.environ.get("ONNX_EMBED_BATCH_SIZE", "8")))
+        )
+        pooled_batches: list[Any] = []
+        for start in range(0, len(texts), eff_batch):
+            batch_texts = texts[start : start + eff_batch]
+            encodings = self._tokenizer.encode_batch(batch_texts)
+            input_ids = np.array([enc.ids for enc in encodings], dtype=np.int64)
+            attention_mask = np.array([enc.attention_mask for enc in encodings], dtype=np.int64)
+            feed: dict[str, Any] = {
+                "input_ids": input_ids,
+                "attention_mask": attention_mask,
+            }
+            if "token_type_ids" in self._input_names:
+                feed["token_type_ids"] = np.array([enc.type_ids for enc in encodings], dtype=np.int64)
 
-        token_embeddings = self._session.run(None, feed)[0]
+            token_embeddings = self._session.run(None, feed)[0]
+            if self._pooling_mode == "cls":
+                pooled = token_embeddings[:, 0].copy()
+            else:
+                mask_expanded = np.expand_dims(attention_mask, axis=-1).astype(np.float32)
+                summed = np.sum(token_embeddings * mask_expanded, axis=1)
+                counts = np.clip(mask_expanded.sum(axis=1), a_min=1e-9, a_max=None)
+                pooled = summed / counts
 
-        if self._pooling_mode == "cls":
-            pooled = token_embeddings[:, 0]
-        else:
-            mask_expanded = np.expand_dims(attention_mask, axis=-1).astype(np.float32)
-            summed = np.sum(token_embeddings * mask_expanded, axis=1)
-            counts = np.clip(mask_expanded.sum(axis=1), a_min=1e-9, a_max=None)
-            pooled = summed / counts
+            if normalize_embeddings:
+                norms = np.clip(np.linalg.norm(pooled, axis=1, keepdims=True), a_min=1e-12, a_max=None)
+                pooled = pooled / norms
 
-        if normalize_embeddings:
-            norms = np.clip(np.linalg.norm(pooled, axis=1, keepdims=True), a_min=1e-12, a_max=None)
-            pooled = pooled / norms
+            pooled_batches.append(pooled)
+            del encodings, input_ids, attention_mask, feed, token_embeddings
 
-        return pooled
+        return pooled_batches[0] if len(pooled_batches) == 1 else np.vstack(pooled_batches)
 
 
 class SchemaEmbedder:

@@ -12,6 +12,7 @@ logger = logging.getLogger(__name__)
 
 # Default Windows Tesseract location preserved from Intelligent-RAG
 DEFAULT_TESSERACT_PATH = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+MAX_OCR_RENDER_DIM = 2000  # Cap rendered page edge to prevent multi-dozen-MB poster bitmaps on 512 MB RAM.
 
 VISION_OCR_PROMPT = (
     "Transcribe all readable text from this document page accurately. "
@@ -135,16 +136,16 @@ def _describe_images_with_vision_or_ocr(
     return "", ""
 
 
-def _collect_unique_page_images(pdf: Any) -> dict[int, list[bytes]]:
-    """Collect embedded images per page, skipping logos/headers/watermarks repeated across pages."""
-    page_hashes: list[list[tuple[str, bytes]]] = []
+def _collect_unique_page_image_xrefs(pdf: Any) -> dict[int, list[int]]:
+    """Identify unique embedded image xrefs per page without retaining all image bytes in RAM."""
+    page_hashes: list[list[tuple[str, int]]] = []
     hash_page_counts: dict[str, int] = {}
 
     for page in pdf:
         seen_on_page: set[str] = set()
-        items: list[tuple[str, bytes]] = []
+        items: list[tuple[str, int]] = []
         for img_info in page.get_images(full=True):
-            xref = img_info[0]
+            xref = int(img_info[0])
             try:
                 extracted = pdf.extract_image(xref)
                 raw_bytes = extracted.get("image")
@@ -153,27 +154,47 @@ def _collect_unique_page_images(pdf: Any) -> dict[int, list[bytes]]:
             if not raw_bytes:
                 continue
             img_hash = hashlib.sha256(raw_bytes).hexdigest()
+            del raw_bytes, extracted
             if img_hash in seen_on_page:
                 continue
             seen_on_page.add(img_hash)
             hash_page_counts[img_hash] = hash_page_counts.get(img_hash, 0) + 1
-            items.append((img_hash, raw_bytes))
+            items.append((img_hash, xref))
         page_hashes.append(items)
 
-    unique_by_page: dict[int, list[bytes]] = {}
+    unique_xrefs_by_page: dict[int, list[int]] = {}
     for page_index, items in enumerate(page_hashes):
-        unique_pngs: list[bytes] = []
-        for img_hash, raw_bytes in items:
-            if hash_page_counts.get(img_hash, 0) > 1:
-                continue
-            try:
-                unique_pngs.append(_to_png_bytes(raw_bytes))
-            except Exception:
-                continue
-        if unique_pngs:
-            unique_by_page[page_index] = unique_pngs
+        unique_xrefs = [xref for img_hash, xref in items if hash_page_counts.get(img_hash, 0) <= 1]
+        if unique_xrefs:
+            unique_xrefs_by_page[page_index] = unique_xrefs
 
-    return unique_by_page
+    return unique_xrefs_by_page
+
+
+def _extract_page_pngs(pdf: Any, xrefs: list[int]) -> list[bytes]:
+    """Extract and convert one page's unique embedded images to PNG bytes on demand."""
+    pngs: list[bytes] = []
+    for xref in xrefs:
+        try:
+            extracted = pdf.extract_image(xref)
+            raw_bytes = extracted.get("image")
+            if raw_bytes:
+                pngs.append(_to_png_bytes(raw_bytes))
+            del raw_bytes, extracted
+        except Exception:
+            continue
+    return pngs
+
+
+def _collect_unique_page_images(pdf: Any) -> dict[int, list[bytes]]:
+    """Backwards-compatible helper returning unique embedded image PNGs per page."""
+    unique_xrefs = _collect_unique_page_image_xrefs(pdf)
+    result: dict[int, list[bytes]] = {}
+    for page_index, xrefs in unique_xrefs.items():
+        pngs = _extract_page_pngs(pdf, xrefs)
+        if pngs:
+            result[page_index] = pngs
+    return result
 
 
 def extract_pdf(
@@ -185,7 +206,7 @@ def extract_pdf(
     tesseract_cmd: str | None = None,
     progress_callback: ProgressCallback | None = None,
 ) -> list[dict[str, Any]]:
-    """Extract digital text per page with OCR fallback for scanned and image-heavy pages."""
+    """Extract digital text per page with per-page OCR fallback to bound peak RAM."""
     import pymupdf
 
     extracted_pages: list[dict[str, Any]] = []
@@ -202,16 +223,13 @@ def extract_pdf(
                 {"filename": filename, "document_id": document_id, "total_pages": total_pages},
             )
 
-        unique_images_by_page = _collect_unique_page_images(pdf)
+        unique_xrefs_by_page = _collect_unique_page_image_xrefs(pdf)
         digital_texts = [page.get_text("text").strip() for page in pdf]
-        scanned_pngs: dict[int, bytes] = {}
+        scanned_page_indices = {
+            page_index for page_index, digital_text in enumerate(digital_texts) if len(digital_text) < 30
+        }
 
-        for page_index, digital_text in enumerate(digital_texts):
-            if len(digital_text) < 30:
-                pixmap = pdf[page_index].get_pixmap(matrix=pymupdf.Matrix(2, 2), alpha=False)
-                scanned_pngs[page_index] = pixmap.tobytes("png")
-
-        ocr_needed_pages = set(scanned_pngs.keys()) | set(unique_images_by_page.keys())
+        ocr_needed_pages = scanned_page_indices | set(unique_xrefs_by_page.keys())
         if ocr_needed_pages and progress_callback:
             progress_callback(
                 "pdf.ocr_started",
@@ -223,10 +241,21 @@ def extract_pdf(
             text = digital_text
             method = "digital"
 
-            if page_index in scanned_pngs:
+            if page_index in scanned_page_indices:
+                pixmap = None
+                png_bytes = None
                 try:
+                    # Render one scanned page at a time (2x scale, capped so huge pages don't spike RAM).
+                    page = pdf[page_index]
+                    rect = page.rect
+                    longest = max(float(rect.width or 1.0), float(rect.height or 1.0), 1.0)
+                    scale = min(2.0, MAX_OCR_RENDER_DIM / longest)
+                    pixmap = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
+                    png_bytes = pixmap.tobytes("png")
+                    del pixmap, page
+                    pixmap = None
                     ocr_text, ocr_method = _extract_text_with_vision_or_ocr(
-                        scanned_pngs[page_index],
+                        png_bytes,
                         gemini_api_key=gemini_api_key,
                         tesseract_cmd=tesseract_cmd,
                     )
@@ -245,16 +274,22 @@ def extract_pdf(
                         raise RuntimeError(
                             f"OCR failed on scanned page {page_index + 1} ({type(exc).__name__})."
                         ) from exc
-            elif page_index in unique_images_by_page:
-                visual_text, visual_method = _describe_images_with_vision_or_ocr(
-                    unique_images_by_page[page_index],
-                    gemini_api_key=gemini_api_key,
-                    tesseract_cmd=tesseract_cmd,
-                )
-                if visual_text:
-                    text = f"{digital_text}\n\n[Visual Content]\n{visual_text}" if digital_text else visual_text
-                    method = f"digital+{visual_method}" if digital_text else visual_method
-                    ocr_pages_count += 1
+                finally:
+                    del pixmap, png_bytes
+            elif page_index in unique_xrefs_by_page:
+                page_pngs = _extract_page_pngs(pdf, unique_xrefs_by_page.pop(page_index))
+                try:
+                    visual_text, visual_method = _describe_images_with_vision_or_ocr(
+                        page_pngs,
+                        gemini_api_key=gemini_api_key,
+                        tesseract_cmd=tesseract_cmd,
+                    )
+                    if visual_text:
+                        text = f"{digital_text}\n\n[Visual Content]\n{visual_text}" if digital_text else visual_text
+                        method = f"digital+{visual_method}" if digital_text else visual_method
+                        ocr_pages_count += 1
+                finally:
+                    del page_pngs
 
             if text:
                 page_data: dict[str, Any] = {
