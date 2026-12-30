@@ -229,6 +229,46 @@ class PDFDeleteResponse(BaseModel):
     deleted_chunks: int = 0
 
 
+class PDFSearchRequest(BaseModel):
+    query: str = Field(..., min_length=2, max_length=500)
+    top_k: int = Field(default=5, ge=1, le=20)
+    document_ids: list[str] | None = Field(default=None, max_length=10)
+    filename: str | None = Field(default=None, max_length=160)
+
+
+class PDFSearchChunkOut(BaseModel):
+    document_id: str = ""
+    filename: str = "document.pdf"
+    page_number: int = 1
+    extraction_method: str = "digital"
+    cosine_similarity: float | None = None
+    bm25_score: float | None = None
+    hybrid_score: float | None = None
+    rerank_score: float | None = None
+    text: str = ""
+
+
+class PDFSearchCitationOut(BaseModel):
+    kind: str = "pdf"
+    document_id: str = ""
+    filename: str = "document.pdf"
+    page_number: int = 1
+    extraction_method: str = "digital"
+    score: float = 0.0
+    excerpt: str = ""
+
+
+class PDFSearchResponse(BaseModel):
+    status: Literal["ok"] = "ok"
+    untrusted_source: bool = True
+    query: str
+    chunk_count: int = 0
+    reranked: bool = False
+    chunks: list[PDFSearchChunkOut] = Field(default_factory=list)
+    citations: list[PDFSearchCitationOut] = Field(default_factory=list)
+    duration_ms: float = 0.0
+
+
 class DeleteThreadResponse(BaseModel):
     deleted: bool
     thread_id: str

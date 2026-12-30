@@ -196,7 +196,7 @@ class ProductionSecurityMiddleware:
             limit_cfg: tuple[str, int] | None = None
             if method == "POST" and path in ("/api/chat", "/api/chat/stream"):
                 limit_cfg = ("chat", self._chat_limit)
-            elif method == "POST" and path == "/api/retrieve":
+            elif method == "POST" and path in ("/api/retrieve", "/api/pdfs/search"):
                 limit_cfg = ("retrieve", self._retrieve_limit)
 
             if limit_cfg is not None:

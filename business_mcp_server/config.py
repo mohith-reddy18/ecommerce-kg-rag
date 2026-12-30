@@ -3,21 +3,28 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 
 from db.connection import PROJECT_ROOT
 from db.schema_extractor import DEFAULT_SCHEMA_JSON_PATH
 
-# Exact five approved business tools exposed to Claude.ai.
+# Exact five approved PostgreSQL business tools exposed to external MCP clients.
 APPROVED_BUSINESS_MCP_TOOLS: tuple[str, ...] = (
     "browse_active_catalog",
     "analyze_product_performance",
     "rollup_category_hierarchy",
     "summarize_product_reviews",
     "list_active_offers",
+)
+
+# Optional read-only PDF RAG tools proxied to the existing FastAPI backend.
+APPROVED_PDF_MCP_TOOLS: tuple[str, ...] = (
+    "list_pdf_documents",
+    "search_pdf_documents",
 )
 
 # Minimal tables strictly required by the five approved read-only tools (zero PII tables).
@@ -29,12 +36,23 @@ DEFAULT_BLOCKED_COLUMNS: frozenset[str] = frozenset(
 )
 DEFAULT_ALLOWED_HOSTS: tuple[str, ...] = ("127.0.0.1:*", "localhost:*", "[::1]:*")
 DEFAULT_ALLOWED_ORIGINS: tuple[str, ...] = ("https://claude.ai", "http://127.0.0.1:*", "http://localhost:*")
+DEFAULT_PDF_BACKEND_TIMEOUT_SECONDS = 30.0
 
 
 def _parse_csv(raw: str | None) -> list[str]:
     if not raw or not raw.strip():
         return []
     return [item.strip() for item in raw.split(",") if item.strip()]
+
+
+def _validate_base_url(raw_url: str) -> str:
+    cleaned = raw_url.strip().rstrip("/")
+    if not cleaned:
+        return ""
+    parsed = urlparse(cleaned)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ValueError("PDF_BACKEND_BASE_URL must be a valid http:// or https:// URL.")
+    return f"{parsed.scheme.lower()}://{parsed.netloc}{parsed.path.rstrip('/')}"
 
 
 @dataclass(frozen=True)
@@ -57,6 +75,15 @@ class BusinessMCPServerSettings:
     allowed_tables: frozenset[str] = DEFAULT_ALLOWED_TABLES
     blocked_columns: frozenset[str] = DEFAULT_BLOCKED_COLUMNS
     role_name: str = "Public Catalog MCP"
+    # Optional Approach B HTTP proxy to the existing FastAPI PDF RAG backend.
+    pdf_backend_base_url: str = ""
+    pdf_backend_api_key: str = field(default="", repr=False)
+    pdf_backend_timeout_seconds: float = DEFAULT_PDF_BACKEND_TIMEOUT_SECONDS
+    pdf_max_response_bytes: int = 1_048_576  # 1 MB cap on backend PDF JSON responses
+
+    @property
+    def pdf_integration_enabled(self) -> bool:
+        return bool(self.pdf_backend_base_url)
 
 
 def load_business_mcp_server_settings(env_path: Path | str | None = None) -> BusinessMCPServerSettings:
@@ -76,6 +103,16 @@ def load_business_mcp_server_settings(env_path: Path | str | None = None) -> Bus
 
     pool_max = max(1, min(10, int(os.environ.get("BUSINESS_MCP_POOL_MAX_SIZE", "2"))))
     pool_min = max(0, min(pool_max, int(os.environ.get("BUSINESS_MCP_POOL_MIN_SIZE", "0"))))
+
+    raw_pdf_url = os.environ.get("PDF_BACKEND_BASE_URL") or ""
+    pdf_base_url = _validate_base_url(raw_pdf_url) if raw_pdf_url.strip() else ""
+    pdf_timeout = max(
+        1.0,
+        min(
+            120.0,
+            float(os.environ.get("PDF_BACKEND_TIMEOUT_SECONDS", str(DEFAULT_PDF_BACKEND_TIMEOUT_SECONDS))),
+        ),
+    )
 
     return BusinessMCPServerSettings(
         host=(os.environ.get("BUSINESS_MCP_HOST") or "127.0.0.1").strip() or "127.0.0.1",
@@ -98,4 +135,7 @@ def load_business_mcp_server_settings(env_path: Path | str | None = None) -> Bus
         blocked_columns=(
             DEFAULT_BLOCKED_COLUMNS.union(raw_blocked) if raw_blocked else DEFAULT_BLOCKED_COLUMNS
         ),
+        pdf_backend_base_url=pdf_base_url,
+        pdf_backend_api_key=(os.environ.get("PDF_BACKEND_API_KEY") or "").strip(),
+        pdf_backend_timeout_seconds=pdf_timeout,
     )

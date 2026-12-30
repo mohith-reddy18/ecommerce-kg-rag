@@ -1,8 +1,12 @@
 """FastAPI application with LangGraph orchestration, HttpOnly cookie sessions, and threads API."""
 
 import asyncio
+import hmac
 import logging
+import os
+import re
 import threading
+import time
 from contextlib import asynccontextmanager
 from urllib.parse import urlparse
 
@@ -31,6 +35,10 @@ from api.schemas import (
     PDFDeleteResponse,
     PDFDocumentOut,
     PDFListResponse,
+    PDFSearchChunkOut,
+    PDFSearchCitationOut,
+    PDFSearchRequest,
+    PDFSearchResponse,
     PDFUploadItemResult,
     PDFUploadResponse,
     PersonaOut,
@@ -683,6 +691,122 @@ def create_app(
     # ------------------------------------------------------------------
     # PDF RAG document management & real-time SSE ingestion endpoints
     # ------------------------------------------------------------------
+
+    _DOC_ID_RE = re.compile(r"^[a-f0-9]{16}$")
+
+    def _is_placeholder_secret(val: str) -> bool:
+        low = val.strip().lower()
+        return not low or "your_" in low or "replace_with" in low or low in {"changeme", "placeholder"}
+
+    def _verify_pdf_search_api_key(request: Request) -> None:
+        """Fail-closed constant-time verification of internal X-PDF-Search-Key header."""
+        expected = (os.environ.get("PDF_BACKEND_API_KEY") or "").strip()
+        if not expected or _is_placeholder_secret(expected) or len(expected) < 16:
+            log_event(logger, logging.ERROR, "pdf_search.api_key_unconfigured")
+            raise HTTPException(
+                status_code=503,
+                detail="PDF search service authentication is not configured.",
+            )
+        supplied = (request.headers.get("x-pdf-search-key") or "").strip()
+        if not supplied or not hmac.compare_digest(
+            supplied.encode("utf-8"), expected.encode("utf-8")
+        ):
+            log_event(logger, logging.WARNING, "pdf_search.auth_rejected")
+            raise HTTPException(status_code=401, detail="Unauthorized.")
+
+    @fastapi_app.post("/api/pdfs/search", response_model=PDFSearchResponse, tags=["PDFs"])
+    def search_pdfs_endpoint(
+        payload: PDFSearchRequest,
+        request: Request,
+        svc: EcommerceRAGService = Depends(get_service),
+    ) -> PDFSearchResponse:
+        """Read-only internal PDF hybrid search endpoint protected by X-PDF-Search-Key."""
+        _verify_pdf_search_api_key(request)
+        query = payload.query.strip()
+        if len(query) < 2:
+            raise HTTPException(status_code=400, detail="query must be at least 2 characters.")
+
+        clean_doc_ids: list[str] | None = None
+        if payload.document_ids is not None:
+            clean_doc_ids = []
+            for raw_id in payload.document_ids:
+                cleaned_id = str(raw_id or "").strip().lower()
+                if not _DOC_ID_RE.match(cleaned_id):
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Each document_id must be exactly 16 lowercase hex characters.",
+                    )
+                if cleaned_id not in clean_doc_ids:
+                    clean_doc_ids.append(cleaned_id)
+            if not clean_doc_ids:
+                clean_doc_ids = None
+
+        clean_filename = (payload.filename or "").strip() or None
+        t0 = time.monotonic()
+        try:
+            res = svc._get_pdf_service().retrieve(
+                query=query,
+                top_k=payload.top_k,
+                document_ids=clean_doc_ids,
+                filename=clean_filename,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            log_event(logger, logging.ERROR, "pdf_search.failed", error=type(exc).__name__)
+            raise HTTPException(
+                status_code=503,
+                detail="PDF search is temporarily unavailable.",
+            ) from exc
+
+        chunks_out: list[PDFSearchChunkOut] = []
+        for ch in (res.chunks or []):
+            meta = ch.get("metadata") or {}
+            chunks_out.append(
+                PDFSearchChunkOut(
+                    document_id=str(meta.get("document_id") or ""),
+                    filename=str(meta.get("filename") or "document.pdf"),
+                    page_number=int(meta.get("page_number") or 1),
+                    extraction_method=str(meta.get("extraction_method") or "digital"),
+                    cosine_similarity=ch.get("cosine_similarity"),
+                    bm25_score=ch.get("bm25_score"),
+                    hybrid_score=ch.get("hybrid_score"),
+                    rerank_score=ch.get("rerank_score"),
+                    text=str(ch.get("text") or "")[:1200],
+                )
+            )
+        citations_out = [
+            PDFSearchCitationOut(
+                kind=str(ct.get("kind") or "pdf"),
+                document_id=str(ct.get("document_id") or ""),
+                filename=str(ct.get("filename") or "document.pdf"),
+                page_number=int(ct.get("page_number") or 1),
+                extraction_method=str(ct.get("extraction_method") or "digital"),
+                score=float(ct.get("score") or 0.0),
+                excerpt=str(ct.get("excerpt") or "")[:280],
+            )
+            for ct in (res.citations or [])
+        ]
+        elapsed_ms = round((time.monotonic() - t0) * 1000.0, 2)
+        log_event(
+            logger,
+            logging.INFO,
+            "pdf_search.completed",
+            chunk_count=len(chunks_out),
+            citation_count=len(citations_out),
+            reranked=bool(res.reranked),
+            duration_ms=elapsed_ms,
+        )
+        return PDFSearchResponse(
+            status="ok",
+            untrusted_source=True,
+            query=query,
+            chunk_count=len(chunks_out),
+            reranked=bool(res.reranked),
+            chunks=chunks_out,
+            citations=citations_out,
+            duration_ms=elapsed_ms,
+        )
 
     @fastapi_app.get("/api/pdfs", response_model=PDFListResponse, tags=["PDFs"])
     def list_pdfs_endpoint(

@@ -285,22 +285,18 @@ def test_unapproved_tools_input_validation_and_sanitized_db_errors() -> None:
 
 
 def test_no_oauth_or_ml_or_pdf_modules_loaded() -> None:
+    import subprocess
     import sys
 
-    forbidden = [
-        m
-        for m in (
-            "business_mcp_server.auth",
-            "jwt",
-            "torch",
-            "sentence_transformers",
-            "onnxruntime",
-            "chromadb",
-            "fitz",
-            "pymupdf",
-            "pytesseract",
-            "google.genai",
-        )
-        if m in sys.modules
-    ]
-    assert forbidden == [], f"Unexpected modules loaded: {forbidden}"
+    code = (
+        "import sys; from business_mcp_server.server import app; "
+        "forbidden = [m for m in ("
+        "'business_mcp_server.auth', 'jwt', 'torch', 'sentence_transformers', "
+        "'onnxruntime', 'chromadb', 'fitz', 'pymupdf', 'pytesseract', 'google.genai'"
+        ") if m in sys.modules]; "
+        "assert not forbidden, f'Unexpected modules loaded: {forbidden}'; "
+        "print('CLEAN_PROCESS_OK')"
+    )
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, f"stderr={proc.stderr} stdout={proc.stdout}"
+    assert "CLEAN_PROCESS_OK" in proc.stdout

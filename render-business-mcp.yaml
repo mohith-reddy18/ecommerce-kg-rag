@@ -34,3 +34,11 @@ services:
         sync: false
       - key: BUSINESS_MCP_ALLOWED_ORIGINS
         value: https://claude.ai
+      # Optional PDF RAG proxy (Approach B -> existing ecommerce-rag-api; no ML/ChromaDB deps here).
+      # Leave PDF_BACKEND_BASE_URL unset to expose only the 5 PostgreSQL tools.
+      # - key: PDF_BACKEND_BASE_URL
+      #   sync: false
+      # - key: PDF_BACKEND_API_KEY
+      #   sync: false
+      - key: PDF_BACKEND_TIMEOUT_SECONDS
+        value: "30.0"
