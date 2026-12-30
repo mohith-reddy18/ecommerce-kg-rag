@@ -76,6 +76,7 @@ class PDFVectorStore:
         self,
         chunks: list[dict[str, Any]],
         *,
+        replace_existing: bool = True,
         progress_callback: Callable[[str, str, dict[str, Any]], None] | None = None,
     ) -> int:
         """Generate embeddings via shared SchemaEmbedder and upsert chunks into ChromaDB."""
@@ -117,10 +118,11 @@ class PDFVectorStore:
                 {"filename": filename, "document_id": doc_id, "chunks": len(chunks)},
             )
         with self._lock:
-            if doc_id is not None:
-                collection.delete(where={"document_id": doc_id})
-            else:
-                collection.delete(where={"filename": filename})
+            if replace_existing:
+                if doc_id is not None:
+                    collection.delete(where={"document_id": doc_id})
+                else:
+                    collection.delete(where={"filename": filename})
             collection.upsert(
                 ids=ids,
                 documents=texts,

@@ -40,6 +40,7 @@ class PDFStorageSettings:
     max_files_per_upload: int = DEFAULT_MAX_PDF_FILES_PER_UPLOAD
     reranker_enabled: bool = True
     reranker_model: str = DEFAULT_RERANKER_MODEL
+    persist_chunk_files: bool = True
     tesseract_cmd: str | None = None
     gemini_api_key: str | None = field(default=None, repr=False)
     is_ephemeral_warning: bool = False
@@ -57,7 +58,8 @@ class PDFStorageSettings:
     def ensure_dirs(self) -> None:
         self.uploads_dir.mkdir(parents=True, exist_ok=True)
         self.chroma_dir.mkdir(parents=True, exist_ok=True)
-        self.resolved_chunks_dir().mkdir(parents=True, exist_ok=True)
+        if self.persist_chunk_files:
+            self.resolved_chunks_dir().mkdir(parents=True, exist_ok=True)
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -116,6 +118,9 @@ def load_pdf_settings() -> PDFStorageSettings:
     default_rerank = not is_render
     reranker_enabled = _env_bool("PDF_RERANKER_ENABLED", default_rerank)
 
+    # Skip redundant write-only per-chunk JSON mirrors on Render's ephemeral disk by default.
+    persist_chunk_files = _env_bool("PDF_PERSIST_CHUNK_FILES", not is_render)
+
     # Warn if running on Render without an explicit mounted persistent disk path.
     ephemeral_warning = is_prod and not raw_base
 
@@ -137,6 +142,7 @@ def load_pdf_settings() -> PDFStorageSettings:
         reranker_enabled=reranker_enabled,
         reranker_model=(os.environ.get("PDF_RERANKER_MODEL") or DEFAULT_RERANKER_MODEL).strip()
         or DEFAULT_RERANKER_MODEL,
+        persist_chunk_files=persist_chunk_files,
         tesseract_cmd=(os.environ.get("TESSERACT_CMD") or "").strip() or None,
         gemini_api_key=(os.environ.get("GEMINI_API_KEY") or "").strip() or None,
         is_ephemeral_warning=ephemeral_warning,

@@ -33,8 +33,12 @@ def _read_store(summaries_path: Path) -> dict[str, dict[str, Any]]:
 def _write_store(summaries_path: Path, store: dict[str, dict[str, Any]]) -> None:
     summaries_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = summaries_path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(store, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(summaries_path)
+    try:
+        tmp.write_text(json.dumps(store, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(summaries_path)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def load_all_summaries(summaries_path: Path) -> list[dict[str, Any]]:

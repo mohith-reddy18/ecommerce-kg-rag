@@ -53,12 +53,14 @@ class PDFRAGService:
         *,
         settings: PDFStorageSettings | None = None,
         embedder: SchemaEmbedder | None = None,
+        embedder_factory: Callable[[], SchemaEmbedder] | None = None,
         vector_store: PDFVectorStore | None = None,
         reranker: PDFReranker | None = None,
     ) -> None:
         self.settings = settings or load_pdf_settings()
         self.settings.ensure_dirs()
         self._embedder = embedder
+        self._embedder_factory = embedder_factory
         self._vector_store = vector_store
         self._reranker = reranker
         self._manifest_lock = threading.Lock()
@@ -81,7 +83,10 @@ class PDFRAGService:
 
     def _get_embedder(self) -> SchemaEmbedder:
         if self._embedder is None:
-            self._embedder = SchemaEmbedder(model_name=self.settings.embedding_model)
+            if self._embedder_factory is not None:
+                self._embedder = self._embedder_factory()
+            else:
+                self._embedder = SchemaEmbedder(model_name=self.settings.embedding_model)
         return self._embedder
 
     def get_vector_store(self) -> PDFVectorStore:
@@ -115,8 +120,12 @@ class PDFRAGService:
     def _save_manifest(self, manifest: dict[str, dict[str, Any]]) -> None:
         self.settings.storage_dir.mkdir(parents=True, exist_ok=True)
         tmp = self._manifest_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-        tmp.replace(self._manifest_path)
+        try:
+            tmp.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+            tmp.replace(self._manifest_path)
+        except Exception:
+            tmp.unlink(missing_ok=True)
+            raise
 
     def ingest_pdf(
         self,
@@ -197,7 +206,9 @@ class PDFRAGService:
         self.settings.ensure_dirs()
         file_path = self.settings.uploads_dir / f"{document_id}.pdf"
         existed_before = file_path.exists()
-        file_path.write_bytes(file_content)
+        wrote_file = False
+        wrote_summary = False
+        wrote_chunks = False
 
         try:
             extracted_pages = extract_pdf(
@@ -211,6 +222,15 @@ class PDFRAGService:
             if not extracted_pages:
                 raise ValueError(f"No readable text found in '{safe_name}'.")
 
+            chunks = process_pages(extracted_pages)
+            if not chunks:
+                raise ValueError(f"No text chunks could be created from '{safe_name}'.")
+
+            # Persist original PDF only after extraction and chunking succeed (avoids orphan writes on failure/OOM).
+            if not existed_before or overwrite_duplicate:
+                file_path.write_bytes(file_content)
+                wrote_file = True
+
             # Build hierarchical 10-page section summaries & Master Summary Card (matching Intelligent-RAG).
             doc_summary = generate_document_summaries(
                 summaries_path=self.settings.resolved_summaries_path(),
@@ -219,6 +239,7 @@ class PDFRAGService:
                 document_id=document_id,
                 gemini_api_key=self.settings.gemini_api_key,
             )
+            wrote_summary = True
             if progress_callback:
                 progress_callback(
                     "pdf.summary_completed",
@@ -230,16 +251,14 @@ class PDFRAGService:
                     },
                 )
 
-            chunks = process_pages(extracted_pages)
-            if not chunks:
-                raise ValueError(f"No text chunks could be created from '{safe_name}'.")
-
-            save_chunks_to_files(
-                chunks_dir=self.settings.resolved_chunks_dir(),
-                chunks=chunks,
-                original_filename=safe_name,
-                document_id=document_id,
-            )
+            if self.settings.persist_chunk_files:
+                save_chunks_to_files(
+                    chunks_dir=self.settings.resolved_chunks_dir(),
+                    chunks=chunks,
+                    original_filename=safe_name,
+                    document_id=document_id,
+                )
+                wrote_chunks = True
 
             if progress_callback:
                 progress_callback(
@@ -253,7 +272,11 @@ class PDFRAGService:
                     },
                 )
 
-            stored_count = store.store_chunks(chunks, progress_callback=progress_callback)
+            stored_count = store.store_chunks(
+                chunks,
+                replace_existing=overwrite_duplicate,
+                progress_callback=progress_callback,
+            )
             methods = sorted({str(p.get("extraction_method") or "digital") for p in extracted_pages})
             record = {
                 "document_id": document_id,
@@ -287,8 +310,12 @@ class PDFRAGService:
                 "message": "PDF uploaded and indexed successfully.",
             }
         except Exception as exc:
-            if not existed_before:
+            if wrote_file and not existed_before:
                 file_path.unlink(missing_ok=True)
+            if wrote_summary and not overwrite_duplicate:
+                delete_summary(self.settings.resolved_summaries_path(), document_id)
+            if wrote_chunks and not overwrite_duplicate:
+                delete_chunk_folders(self.settings.resolved_chunks_dir(), document_id)
             if progress_callback:
                 progress_callback(
                     "pdf.upload_failed",
@@ -377,12 +404,15 @@ class PDFRAGService:
             if stale_keys:
                 self._save_manifest(manifest)
 
+        removed_summaries = 0
         summaries_path = self.settings.resolved_summaries_path()
         for entry in list(load_all_summaries(summaries_path)):
             doc_id = str(entry.get("document_id") or "")
             if doc_id and doc_id not in indexed_ids:
-                delete_summary(summaries_path, doc_id)
+                if delete_summary(summaries_path, doc_id):
+                    removed_summaries += 1
 
+        removed_chunk_folders = 0
         chunks_dir = self.settings.resolved_chunks_dir()
         if chunks_dir.exists():
             indexed_prefixes = {i[:8] for i in indexed_ids if len(i) >= 8}
@@ -393,10 +423,13 @@ class PDFRAGService:
                         import shutil
 
                         shutil.rmtree(folder, ignore_errors=True)
+                        removed_chunk_folders += 1
 
         return {
             "removed_orphan_files": removed_files,
             "removed_stale_manifest_entries": removed_manifest,
+            "removed_orphan_summaries": removed_summaries,
+            "removed_orphan_chunk_folders": removed_chunk_folders,
         }
 
     def retrieve(

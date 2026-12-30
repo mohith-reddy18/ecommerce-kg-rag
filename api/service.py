@@ -241,22 +241,22 @@ class EcommerceRAGService:
             return self._pg_mcp_client
 
     def _get_pdf_service(self) -> Any:
-        """Lazily initialize PDFRAGService matching Intelligent-RAG (shares embedder only when model matches)."""
+        """Lazily initialize PDFRAGService matching Intelligent-RAG (defers embedder load until ingest/search)."""
         with self._component_lock:
             if self._pdf_service is None:
                 from pdf_rag.config import load_pdf_settings
                 from pdf_rag.pipeline import PDFRAGService
 
                 pdf_cfg = load_pdf_settings()
-                embedder = (
-                    SchemaEmbedder(
-                        model_name=self.settings.embedding_model,
-                        provider=self.settings.embedding_provider,
-                    )
-                    if pdf_cfg.embedding_model == self.settings.embedding_model
-                    else None
+                target_model = pdf_cfg.embedding_model
+                target_provider = self.settings.embedding_provider
+                self._pdf_service = PDFRAGService(
+                    settings=pdf_cfg,
+                    embedder_factory=lambda: SchemaEmbedder(
+                        model_name=target_model,
+                        provider=target_provider,
+                    ),
                 )
-                self._pdf_service = PDFRAGService(settings=pdf_cfg, embedder=embedder)
             return self._pdf_service
 
     def _get_persona_registry(self) -> PersonaRegistry:
